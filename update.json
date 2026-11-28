@@ -1,6 +1,6 @@
 {
-  "versionCode": 54,
-  "versionName": "1.9.1",
-  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.1/StationApp-1.9.1-release.apk",
-  "notes": "Verifica reale di DNS manuale e canale/banda Wi-Fi: se il firmware ignora la modifica l'app lo segnala. Fix swipe orizzontale e etichette 2.4/5 GHz. Restano i limiti del firmware su controllo accessi e port triggering."
+  "versionCode": 55,
+  "versionName": "1.9.2",
+  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.2/StationApp-1.9.2-release.apk",
+  "notes": "Scroll verticale a tutta pagina anche sui margini del tablet (card centrate a 820dp), verifica DNS/canale, swipe orizzontale ed etichette 2.4/5 GHz rosse. Restano i limiti del firmware su controllo accessi e port triggering."
 }
