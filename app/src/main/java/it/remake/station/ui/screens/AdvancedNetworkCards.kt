@@ -135,6 +135,49 @@ internal fun AdvField(
     )
 }
 
+// ------------------------------------------------------------------ DHCP
+
+@Composable
+fun DhcpCard(state: UiState, viewModel: StationViewModel) {
+    val lan = state.lan
+    SectionCard(
+        "Server DHCP",
+        when {
+            lan == null -> "Lettura in corso"
+            lan.dhcpEnabled -> "Attivo"
+            else -> "Disattivato"
+        },
+    ) {
+        if (lan == null) {
+            Text(
+                "Impostazioni LAN non leggibili: il server DHCP non è modificabile da qui.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            AdvToggle(
+                label = "Server DHCP principale",
+                checked = lan.dhcpEnabled,
+                enabled = !state.lanLoading,
+                onChange = { checked -> viewModel.setDhcp(checked, lan.guestDhcpEnabled) },
+            )
+            if (lan.raw.containsKey("LanDHCP_guest")) {
+                AdvToggle(
+                    label = "Server DHCP ospiti",
+                    checked = lan.guestDhcpEnabled,
+                    enabled = !state.lanLoading,
+                    onChange = { checked -> viewModel.setDhcp(lan.dhcpEnabled, checked) },
+                )
+            }
+            Text(
+                "Sulla seconda Station il DHCP va spento; sulla prima lascialo attivo. Se il firmware non applica la modifica, l'app lo segnala.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 // ------------------------------------------------------------------ DNS
 
 @Composable

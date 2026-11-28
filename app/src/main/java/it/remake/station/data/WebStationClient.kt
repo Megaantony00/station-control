@@ -55,6 +55,8 @@ class WebStationClient(
                 response.contains("\"1\"") -> Unit
                 response.contains("\"2\"") -> error("Un utente è già collegato alla Station")
                 response.contains("\"3\"") || response.contains("\"4\"") -> error("Password errata")
+                response.contains("\"5\"") ->
+                    error("Accesso rifiutato (5): controlla utente/password o chiudi la sessione web della Station")
                 else -> error("Login rifiutato: ${response.trim().take(40)}")
             }
 
@@ -292,6 +294,72 @@ class WebStationClient(
             if (!response.contains("1")) error("La Station ha rifiutato l'UPnP")
         }
     }
+
+    // ---------------------------------------------------------------- LAN / DHCP
+
+    private suspend fun settingsCsrf(): String {
+        var page = request("GET", "/settings.html", refererPath = "/settings.html").getOrElse { "" }
+        var token = extractCsrf(page)
+        if (page.length < 1000 || token == null) {
+            login().getOrThrow()
+            page = request("GET", "/settings.html", refererPath = "/settings.html").getOrElse { "" }
+            token = extractCsrf(page)
+        }
+        return token ?: csrf ?: error("csrf settings non disponibile")
+    }
+
+    suspend fun lanSettings(): Result<LanSettings> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (sessionId == null) login().getOrThrow()
+            val token = settingsCsrf()
+            val raw = request(
+                "GET",
+                "/data/settings_lan.json?_=${System.currentTimeMillis()}&csrf_token=$token",
+                refererPath = "/settings.html",
+            ).getOrThrow()
+            val map = flattenStationJson(raw)
+            if (map.isEmpty()) error("Impostazioni LAN non leggibili")
+            LanSettings(
+                dhcpEnabled = map["LanDHCP"] == "1",
+                guestDhcpEnabled = map["LanDHCP_guest"] == "1",
+                raw = map,
+            )
+        }
+    }
+
+    suspend fun setDhcp(mainEnabled: Boolean, guestEnabled: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (sessionId == null) login().getOrThrow()
+                val token = settingsCsrf()
+                val raw = request(
+                    "GET",
+                    "/data/settings_lan.json?_=${System.currentTimeMillis()}&csrf_token=$token",
+                    refererPath = "/settings.html",
+                ).getOrThrow()
+                val map = flattenStationJson(raw)
+                if (map.isEmpty()) error("Impostazioni LAN non leggibili")
+                val fields = map.toMutableMap()
+                fields["LanDHCP"] = if (mainEnabled) "1" else "0"
+                if (map.containsKey("LanDHCP_guest")) {
+                    fields["LanDHCP_guest"] = if (guestEnabled) "1" else "0"
+                }
+                val body = fields.entries.joinToString("&") { (key, value) -> "$key=${encode(value)}" }
+                val response = request(
+                    "POST",
+                    "/data/settings_lan.json?_=${System.currentTimeMillis()}&csrf_token=$token",
+                    body,
+                    refererPath = "/settings.html",
+                ).getOrThrow()
+                expectOk(response, "DHCP non modificato")
+                val check = lanSettings().getOrThrow()
+                if (check.dhcpEnabled != mainEnabled ||
+                    (map.containsKey("LanDHCP_guest") && check.guestDhcpEnabled != guestEnabled)
+                ) {
+                    error("La Station non ha applicato il DHCP")
+                }
+            }
+        }
 
     /** Port forwarding: legge e riscrive l'intera lista (la Station non ha "aggiungi"). */
     suspend fun portForwarding(): Result<List<PortForwardRule>> = withContext(Dispatchers.IO) {
@@ -972,6 +1040,7 @@ class WebStationClient(
         path: String,
         body: String? = null,
         lenientRead: Boolean = false,
+        refererPath: String = "/wifi.html",
     ): Result<String> = runCatching {
         val url = URL(baseUrl.trimEnd('/') + path)
         val hostName = url.host
@@ -986,7 +1055,7 @@ class WebStationClient(
         header.append("Accept-Language: it-IT,it;q=0.9\r\n")
         header.append("X-Requested-With: XMLHttpRequest\r\n")
         header.append("Origin: ${baseUrl.trimEnd('/')}\r\n")
-        header.append("Referer: ${baseUrl.trimEnd('/')}/wifi.html\r\n")
+        header.append("Referer: ${baseUrl.trimEnd('/')}$refererPath\r\n")
         header.append("Cookie: cwd=No")
         sessionId?.let { header.append("; session_id=").append(it) }
         header.append("\r\n")

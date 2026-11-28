@@ -295,6 +295,14 @@ data class DosSettings(
     }
 }
 
+// ------------------------------------------------------------------ LAN / DHCP
+
+data class LanSettings(
+    val dhcpEnabled: Boolean,
+    val guestDhcpEnabled: Boolean,
+    val raw: Map<String, String>,
+)
+
 // ------------------------------------------------------------------ controllo accessi
 
 data class AccessControlRule(

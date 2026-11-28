@@ -1,6 +1,6 @@
 {
-  "versionCode": 55,
-  "versionName": "1.9.2",
-  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.2/StationApp-1.9.2-release.apk",
-  "notes": "Scroll verticale a tutta pagina anche sui margini del tablet (card centrate a 820dp), verifica DNS/canale, swipe orizzontale ed etichette 2.4/5 GHz rosse. Restano i limiti del firmware su controllo accessi e port triggering."
+  "versionCode": 56,
+  "versionName": "1.9.3",
+  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.3/StationApp-1.9.3-release.apk",
+  "notes": "Nuovo interruttore Server DHCP (principale e ospiti) nella scheda Rete, con verifica della scrittura. Scroll verticale a tutta pagina, verifica DNS/canale, swipe orizzontale ed etichette 2.4/5 GHz rosse."
 }

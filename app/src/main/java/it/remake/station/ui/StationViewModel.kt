@@ -15,6 +15,7 @@ import it.remake.station.data.DosRule
 import it.remake.station.data.DosSettings
 import it.remake.station.data.DynDnsSettings
 import it.remake.station.data.EventLogEntry
+import it.remake.station.data.LanSettings
 import it.remake.station.data.MacRule
 import it.remake.station.data.NetworkStatus
 import it.remake.station.data.PortForwardRule
@@ -70,6 +71,9 @@ data class UiState(
     val bandLoading: Boolean = false,
     /** Firewall / UPnP. */
     val security: SecuritySettings? = null,
+    /** LAN / server DHCP. */
+    val lan: LanSettings? = null,
+    val lanLoading: Boolean = false,
     /** Port forwarding. */
     val portForward: List<PortForwardRule>? = null,
     val portLoading: Boolean = false,
@@ -359,6 +363,7 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                 dmzLoading = true,
                 accessControlLoading = true,
                 triggerLoading = true,
+                lanLoading = true,
             )
         }
         repository.eventLog()
@@ -386,6 +391,11 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(portTriggers = triggers, triggerLoading = false) }
             }
             .onFailure { _state.update { it.copy(triggerLoading = false) } }
+        repository.lanSettings()
+            .onSuccess { lan ->
+                _state.update { it.copy(lan = lan, lanLoading = false) }
+            }
+            .onFailure { _state.update { it.copy(lanLoading = false) } }
     }
 
     // ---------------------------------------------------------------- WPS e Wi-Fi avanzato
@@ -896,6 +906,35 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 .onFailure { error ->
                     _state.update { it.copy(message = error.message ?: "UPnP non modificato") }
+                }
+        }
+    }
+
+    fun setDhcp(mainEnabled: Boolean, guestEnabled: Boolean) {
+        if (_state.value.lanLoading) return
+        _state.update { it.copy(lanLoading = true) }
+        viewModelScope.launch {
+            repository.setDhcp(mainEnabled, guestEnabled)
+                .onSuccess {
+                    val actual = repository.lanSettings().getOrNull()
+                    _state.update {
+                        it.copy(
+                            lanLoading = false,
+                            lan = actual ?: it.lan?.copy(
+                                dhcpEnabled = mainEnabled,
+                                guestDhcpEnabled = guestEnabled,
+                            ),
+                            message = if (mainEnabled) "Server DHCP attivo" else "Server DHCP disattivato",
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(
+                            lanLoading = false,
+                            message = error.message ?: "Server DHCP non modificato",
+                        )
+                    }
                 }
         }
     }
