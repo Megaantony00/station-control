@@ -1,0 +1,6 @@
+{
+  "versionCode": 53,
+  "versionName": "1.9.0",
+  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.0/StationApp-1.9.0-release.apk",
+  "notes": "Log eventi, WPS, DNS, DynDNS, WoL, DMZ, DoS, Wi-Fi avanzato con canale/banda separati. Controllo accessi e port triggering non supportati dal firmware XS6_4.4.01.03. Biometrico attivo nella release."
+}
