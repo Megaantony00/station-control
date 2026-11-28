@@ -626,6 +626,22 @@ class WebStationClient(
             }
             val response = postForm("/data/internet_dns.json", fields)
             expectOk(response, "DNS non modificato")
+
+            // La Station può accettare la POST ma ignorarla (es. Secure Net attivo).
+            val check = dns().getOrThrow()
+            val applied = if (auto) {
+                check.auto
+            } else if (configureAll) {
+                !check.auto &&
+                    check.ip4Primary.trim() == ip4Primary.trim() &&
+                    check.ip4Secondary.trim() == ip4Secondary.trim() &&
+                    check.configureAll
+            } else {
+                !check.auto
+            }
+            if (!applied) {
+                error("La Station non ha applicato i DNS (possibile Secure Net attivo)")
+            }
         }
     }
 
@@ -852,6 +868,26 @@ class WebStationClient(
             }
             val response = postForm("/data/wifi_settings.json", fields)
             expectOk(response, "Canale Wi-Fi non modificato")
+
+            // Alcuni firmware accettano la POST ma non cambiano il canale.
+            if (channel != "auto") {
+                var current = ""
+                var attempts = 0
+                while (attempts < 3) {
+                    val advanced = wifiAdvanced().getOrThrow()
+                    current = if (fiveGhz) advanced.currentChannel5 else advanced.currentChannel24
+                    if (current.isBlank()) {
+                        val net = networkStatus().getOrThrow()
+                        current = (if (fiveGhz) net.wifi5.channel else net.wifi24.channel).orEmpty()
+                    }
+                    if (current.trim() == channel.trim()) break
+                    attempts++
+                    kotlinx.coroutines.delay(1_000)
+                }
+                if (current.trim() != channel.trim()) {
+                    error("La Station non ha applicato il canale $channel (firmware/provider)")
+                }
+            }
         }
     }
 

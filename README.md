@@ -30,6 +30,8 @@ e senza l'API con certificato dell'app ufficiale.
 
 - **Controllo accessi e port triggering**: sul firmware `XS6_4.4.01.03` le API restituiscono
   liste vuote e le scritture non persistono; l'app lo segnala.
+- **DNS manuale e canale/banda Wi-Fi**: il firmware può ignorare la modifica; l'app rilegge
+  e segnala l'errore invece di mostrare un falso successo.
 - **Potenza Wi-Fi**: non è esposta dal firmware; l'app permette di cambiare canale e banda.
 - **Notifiche**: non incluse in questa versione.
 - **Biometrico**: attivo nella release, spento nella build debug usata per i test.
@@ -73,9 +75,9 @@ modificabile. In Impostazioni → Aggiornamenti si può incollare anche un altro
 
 ```json
 {
-  "versionCode": 53,
-  "versionName": "1.9.0",
-  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.0/StationApp-1.9.0-release.apk",
+  "versionCode": 54,
+  "versionName": "1.9.1",
+  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.1/StationApp-1.9.1-release.apk",
   "notes": "Novità di questa versione"
 }
 ```
@@ -86,4 +88,5 @@ all'utente). Il manifest può stare su GitHub (raw o release) o su qualsiasi ser
 ## Licenza
 
 GPL-3.0, vedi `LICENSE`.
+
 

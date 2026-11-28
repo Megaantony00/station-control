@@ -1,6 +1,6 @@
 {
-  "versionCode": 53,
-  "versionName": "1.9.0",
-  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.0/StationApp-1.9.0-release.apk",
-  "notes": "Log eventi, WPS, DNS, DynDNS, WoL, DMZ, DoS, Wi-Fi avanzato con canale/banda separati. Controllo accessi e port triggering non supportati dal firmware XS6_4.4.01.03. Biometrico attivo nella release."
+  "versionCode": 54,
+  "versionName": "1.9.1",
+  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.1/StationApp-1.9.1-release.apk",
+  "notes": "Verifica reale di DNS manuale e canale/banda Wi-Fi: se il firmware ignora la modifica l'app lo segnala. Fix swipe orizzontale e etichette 2.4/5 GHz. Restano i limiti del firmware su controllo accessi e port triggering."
 }
