@@ -75,9 +75,9 @@ modificabile. In Impostazioni → Aggiornamenti si può incollare anche un altro
 
 ```json
 {
-  "versionCode": 57,
-  "versionName": "1.9.4",
-  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.4/StationApp-1.9.4-release.apk",
+  "versionCode": 58,
+  "versionName": "1.9.5",
+  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.5/StationApp-1.9.5-release.apk",
   "notes": "Novità di questa versione"
 }
 ```
@@ -88,6 +88,7 @@ all'utente). Il manifest può stare su GitHub (raw o release) o su qualsiasi ser
 ## Licenza
 
 GPL-3.0, vedi `LICENSE`.
+
 
 
 

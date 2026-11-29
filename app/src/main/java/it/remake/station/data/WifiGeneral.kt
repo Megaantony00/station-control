@@ -93,3 +93,4 @@ internal object WifiGeneralParser {
         )
     }
 }
+

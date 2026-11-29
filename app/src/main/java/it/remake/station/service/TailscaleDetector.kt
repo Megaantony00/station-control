@@ -49,3 +49,4 @@ object TailscaleDetector {
         return p0 == 0xfd7a && p1 == 0x115c
     }
 }
+

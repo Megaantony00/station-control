@@ -5,3 +5,4 @@ object AppState {
     @Volatile
     var webUiOpen: Boolean = false
 }
+

@@ -34,3 +34,4 @@ data class Snapshot(
 ) {
     val ok: Boolean get() = overview != null
 }
+

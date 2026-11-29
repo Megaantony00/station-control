@@ -949,18 +949,22 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setLed(enabled: Boolean) {
+    fun setLedSaving(enabled: Boolean) {
         if (_state.value.energyLoading) return
         _state.update { it.copy(energyLoading = true) }
         viewModelScope.launch {
-            repository.setLedEnabled(enabled)
+            repository.setLedSaving(enabled)
                 .onSuccess {
                     val actual = repository.energySettings().getOrNull()
                     _state.update {
                         it.copy(
                             energyLoading = false,
-                            energy = actual ?: it.energy?.copy(ledEnabled = enabled),
-                            message = if (enabled) "LED accesi" else "LED spenti (tutti)",
+                            energy = actual ?: it.energy?.copy(ledSavingEnabled = enabled),
+                            message = if (enabled) {
+                                "Risparmio energetico LED attivo"
+                            } else {
+                                "Risparmio energetico LED disattivato"
+                            },
                         )
                     }
                 }
@@ -1055,6 +1059,7 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
 
 
 

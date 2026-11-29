@@ -375,7 +375,7 @@ class WebStationClient(
             val map = flattenStationJson(raw)
             if (map.isEmpty()) error("Impostazioni energia non leggibili")
             EnergySettings(
-                ledEnabled = map["led_status"] == "1",
+                ledSavingEnabled = map["led_status"] == "1",
                 usbPortEnabled = map["usb_port"] == "1",
                 fxsEnabled = map["fxs_status"] == "1",
                 cpuPowerSaving = map["cpu_power_saving_status"] == "1",
@@ -385,10 +385,11 @@ class WebStationClient(
     }
 
     /**
-     * Il firmware espone un solo LED status globale: `led_status=0` spegne tutti i LED.
+     * `led_status` è il risparmio energetico LED: da attivo spegne i LED fissi,
+     * ma restano accesi Power e i LED lampeggianti (es. Internet rosso).
      * `led_power`/`led_power_brightness` sono letti ma la scrittura è commentata nella UI.
      */
-    suspend fun setLedEnabled(enabled: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun setLedSaving(enabled: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             if (sessionId == null) login().getOrThrow()
             val token = settingsCsrf()
@@ -414,7 +415,7 @@ class WebStationClient(
             ).getOrThrow()
             expectOk(response, "LED non modificato")
             val check = energySettings().getOrThrow()
-            if (check.ledEnabled != enabled) {
+            if (check.ledSavingEnabled != enabled) {
                 error("La Station non ha applicato il LED status")
             }
         }
@@ -1307,6 +1308,7 @@ internal object OverviewParser {
         )
     }
 }
+
 
 
 

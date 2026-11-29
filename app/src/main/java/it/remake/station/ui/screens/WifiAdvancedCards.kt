@@ -261,3 +261,4 @@ private fun channelOptions(channels: List<String>, current: String): List<Pair<S
         value to if (value == "auto") "Automatico" else "Canale $value"
     }
 }
+

@@ -51,3 +51,4 @@ object AppBackupCodec {
         return AppBackup(aliases, kinds, blocked)
     }
 }
+

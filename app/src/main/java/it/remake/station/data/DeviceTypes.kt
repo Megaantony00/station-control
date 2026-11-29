@@ -47,3 +47,4 @@ fun typeEmoji(raw: String?): String {
     val id = normalizeKind(raw) ?: return "•"
     return typeById(id)?.emoji ?: "❓"
 }
+

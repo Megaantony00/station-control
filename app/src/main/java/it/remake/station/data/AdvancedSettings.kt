@@ -298,7 +298,7 @@ data class DosSettings(
 // ------------------------------------------------------------------ energia / LED
 
 data class EnergySettings(
-    val ledEnabled: Boolean,
+    val ledSavingEnabled: Boolean,
     val usbPortEnabled: Boolean,
     val fxsEnabled: Boolean,
     val cpuPowerSaving: Boolean,
@@ -539,4 +539,5 @@ data class PortTriggerRule(
         }.getOrDefault(emptyList())
     }
 }
+
 

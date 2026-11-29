@@ -187,8 +187,8 @@ fun LedCard(state: UiState, viewModel: StationViewModel) {
         "LED",
         when {
             energy == null -> "Lettura in corso"
-            energy.ledEnabled -> "Accesi"
-            else -> "Spenti"
+            energy.ledSavingEnabled -> "Risparmio energetico LED"
+            else -> "LED normali"
         },
     ) {
         if (energy == null) {
@@ -199,13 +199,13 @@ fun LedCard(state: UiState, viewModel: StationViewModel) {
             )
         } else {
             AdvToggle(
-                label = "LED accesi",
-                checked = energy.ledEnabled,
+                label = "Risparmio energetico LED",
+                checked = energy.ledSavingEnabled,
                 enabled = !state.energyLoading,
-                onChange = { checked -> viewModel.setLed(checked) },
+                onChange = { checked -> viewModel.setLedSaving(checked) },
             )
             Text(
-                "Spegne tutti i LED della Station, incluso il LED Internet: il firmware non ha un comando selettivo per il solo LED Internet. Il risparmio energetico della CPU è un'altra impostazione.",
+                "Attivo: spegne i LED fissi; restano accesi Power e i LED lampeggianti (es. Internet rosso). Non è un interruttore generale: per il LED Internet lampeggiante serve il pulsante LED fisico o coprirlo. Il risparmio energetico della CPU è un'altra impostazione.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -472,3 +472,4 @@ private fun DosRuleRow(
         }
     }
 }
+

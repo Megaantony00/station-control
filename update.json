@@ -1,6 +1,6 @@
 {
-  "versionCode": 57,
-  "versionName": "1.9.4",
-  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.4/StationApp-1.9.4-release.apk",
-  "notes": "Interruttore LED globale nella scheda Rete (spegne tutti i LED; il firmware non ha un controllo selettivo per il solo LED Internet). Include DHCP server, scroll verticale a tutta pagina e verifiche DNS/canale."
+  "versionCode": 58,
+  "versionName": "1.9.5",
+  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.5/StationApp-1.9.5-release.apk",
+  "notes": "Correzione LED: led_status è il risparmio energetico LED, non un interruttore generale. Spegne i LED fissi; restano Power e i LED lampeggianti (Internet rosso). Nessun controllo software per il solo LED Internet."
 }

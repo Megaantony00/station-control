@@ -52,3 +52,4 @@ internal object MacFilterParser {
         return rules
     }
 }
+

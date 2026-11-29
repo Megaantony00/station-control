@@ -21,8 +21,8 @@ android {
     applicationId = "it.remake.station"
     minSdk = 26
     targetSdk = 36
-    versionCode = 57
-    versionName = "1.9.4"
+    versionCode = 58
+    versionName = "1.9.5"
   }
 
   signingConfigs {
@@ -87,6 +87,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation("org.json:json:20240303")
 }
+
 
 
 

@@ -143,8 +143,8 @@ class StationRepository(private val settings: RouterSettings) {
 
     suspend fun energySettings(): Result<EnergySettings> = clientFor(activeHost()).energySettings()
 
-    suspend fun setLedEnabled(enabled: Boolean): Result<Unit> = mutex.withLock {
-        clientFor(activeHost()).setLedEnabled(enabled)
+    suspend fun setLedSaving(enabled: Boolean): Result<Unit> = mutex.withLock {
+        clientFor(activeHost()).setLedSaving(enabled)
     }
 
     suspend fun wifiSchedule(): Result<WifiScheduleInfo> = clientFor(activeHost()).wifiSchedule()
@@ -272,6 +272,7 @@ class StationRepository(private val settings: RouterSettings) {
         clientFor(activeHost()).setPortTriggers(triggers)
     }
 }
+
 
 
 

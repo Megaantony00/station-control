@@ -93,3 +93,4 @@ fun BiometricGate(activity: FragmentActivity, content: @Composable () -> Unit) {
         }
     }
 }
+
