@@ -375,7 +375,8 @@ class WebStationClient(
             val map = flattenStationJson(raw)
             if (map.isEmpty()) error("Impostazioni energia non leggibili")
             EnergySettings(
-                ledSavingEnabled = map["led_status"] == "1",
+                // 0 = risparmio energetico LED attivo (LED fissi spenti), 1 = LED normali.
+                ledSavingEnabled = map["led_status"] == "0",
                 usbPortEnabled = map["usb_port"] == "1",
                 fxsEnabled = map["fxs_status"] == "1",
                 cpuPowerSaving = map["cpu_power_saving_status"] == "1",
@@ -385,8 +386,8 @@ class WebStationClient(
     }
 
     /**
-     * `led_status` è il risparmio energetico LED: da attivo spegne i LED fissi,
-     * ma restano accesi Power e i LED lampeggianti (es. Internet rosso).
+     * `led_status = 0` significa risparmio energetico LED attivo: spegne i LED fissi,
+     * restano accesi Power e i LED lampeggianti. `led_status = 1` sono LED normali.
      * `led_power`/`led_power_brightness` sono letti ma la scrittura è commentata nella UI.
      */
     suspend fun setLedSaving(enabled: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
@@ -402,9 +403,10 @@ class WebStationClient(
             if (map.isEmpty()) error("Impostazioni energia non leggibili")
             val fields = listOf(
                 "usb_port" to (map["usb_port"] ?: "0"),
-                "led_status" to if (enabled) "1" else "0",
+                "led_status" to if (enabled) "0" else "1",
                 "fxs_status" to (map["fxs_status"] ?: "0"),
-                "cpu_power_saving_status" to (map["cpu_power_saving_status"] ?: "0"),
+                "cpu_power_saving_status" to
+                    (map["cpu_power_saving_status"]?.takeIf { it.isNotBlank() } ?: "0"),
             )
             val body = fields.joinToString("&") { (key, value) -> "$key=${encode(value)}" }
             val response = request(

@@ -17,7 +17,6 @@ class MainActivity : FragmentActivity() {
     private val viewModel: StationViewModel by viewModels()
 
     private companion object {
-        // In fase di test il gate biometrico resta spento; si riattiva prima della consegna.
         const val BIOMETRIC_ENABLED = true
     }
 
@@ -37,9 +36,4 @@ class MainActivity : FragmentActivity() {
         }
     }
 }
-
-
-
-
-
 

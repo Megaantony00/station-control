@@ -38,7 +38,6 @@ e senza l'API con certificato dell'app ufficiale.
   Internet lampeggiante.
 - **Potenza Wi-Fi**: non è esposta dal firmware; l'app permette di cambiare canale e banda.
 - **Notifiche**: non incluse in questa versione.
-- **Biometrico**: attivo nella release, spento nella build debug usata per i test.
 
 ## Requisiti
 
@@ -79,9 +78,9 @@ modificabile. In Impostazioni → Aggiornamenti si può incollare anche un altro
 
 ```json
 {
-  "versionCode": 58,
-  "versionName": "1.9.5",
-  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.5/StationApp-1.9.5-release.apk",
+  "versionCode": 59,
+  "versionName": "1.9.6",
+  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.6/StationApp-1.9.6-release.apk",
   "notes": "Novità di questa versione"
 }
 ```
@@ -92,6 +91,7 @@ all'utente). Il manifest può stare su GitHub (raw o release) o su qualsiasi ser
 ## Licenza
 
 GPL-3.0, vedi `LICENSE`.
+
 
 
 

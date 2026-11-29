@@ -205,7 +205,7 @@ fun LedCard(state: UiState, viewModel: StationViewModel) {
                 onChange = { checked -> viewModel.setLedSaving(checked) },
             )
             Text(
-                "Attivo: spegne i LED fissi; restano accesi Power e i LED lampeggianti (es. Internet rosso). Non è un interruttore generale: per il LED Internet lampeggiante serve il pulsante LED fisico o coprirlo. Il risparmio energetico della CPU è un'altra impostazione.",
+                "Attivo: spegne i LED fissi; restano accesi Power e i LED lampeggianti.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
