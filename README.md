@@ -17,7 +17,8 @@ e senza l'API con certificato dell'app ufficiale.
   programmazione oraria, WPS (on/off e Pair), canale/banda 2.4/5 GHz, pull-to-refresh
 - **Rete**: IP pubblico, gateway, DNS (automatico/manuale IPv4+IPv6), rete locale, porte LAN
   con velocità, canali Wi-Fi, firmware, uptime, CPU, memoria, data/ora, seriale; DynDNS,
-  Wake-on-LAN, DMZ, protezione DoS, log eventi
+  Wake-on-LAN, DMZ, protezione DoS, server DHCP (principale/ospiti), risparmio energetico
+  LED, log eventi
 - **Sicurezza**: firewall, ping, UPnP, port forwarding; controllo accessi e port triggering
   (implementati, ma il firmware attuale non li persiste)
 - **Manutenzione**: riavvio della Station, log eventi
@@ -32,6 +33,9 @@ e senza l'API con certificato dell'app ufficiale.
   liste vuote e le scritture non persistono; l'app lo segnala.
 - **DNS manuale e canale/banda Wi-Fi**: il firmware può ignorare la modifica; l'app rilegge
   e segnala l'errore invece di mostrare un falso successo.
+- **LED**: `led_status` è il risparmio energetico LED: spegne i LED fissi, restano accesi
+  Power e i LED lampeggianti (es. Internet rosso). Non c'è un controllo per il solo LED
+  Internet lampeggiante.
 - **Potenza Wi-Fi**: non è esposta dal firmware; l'app permette di cambiare canale e banda.
 - **Notifiche**: non incluse in questa versione.
 - **Biometrico**: attivo nella release, spento nella build debug usata per i test.
