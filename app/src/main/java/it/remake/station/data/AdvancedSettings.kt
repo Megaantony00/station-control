@@ -295,6 +295,16 @@ data class DosSettings(
     }
 }
 
+// ------------------------------------------------------------------ energia / LED
+
+data class EnergySettings(
+    val ledEnabled: Boolean,
+    val usbPortEnabled: Boolean,
+    val fxsEnabled: Boolean,
+    val cpuPowerSaving: Boolean,
+    val raw: Map<String, String>,
+)
+
 // ------------------------------------------------------------------ LAN / DHCP
 
 data class LanSettings(

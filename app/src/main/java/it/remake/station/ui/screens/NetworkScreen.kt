@@ -98,6 +98,7 @@ fun NetworkScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
             }
 
             DhcpCard(state, viewModel)
+            LedCard(state, viewModel)
 
             SectionCard("Wi-Fi") {
                 RadioRow("2.4 GHz", net.wifi24)

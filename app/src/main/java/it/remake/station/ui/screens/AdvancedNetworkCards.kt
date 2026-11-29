@@ -178,6 +178,41 @@ fun DhcpCard(state: UiState, viewModel: StationViewModel) {
     }
 }
 
+// ------------------------------------------------------------------ LED
+
+@Composable
+fun LedCard(state: UiState, viewModel: StationViewModel) {
+    val energy = state.energy
+    SectionCard(
+        "LED",
+        when {
+            energy == null -> "Lettura in corso"
+            energy.ledEnabled -> "Accesi"
+            else -> "Spenti"
+        },
+    ) {
+        if (energy == null) {
+            Text(
+                "Impostazioni energia non leggibili.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            AdvToggle(
+                label = "LED accesi",
+                checked = energy.ledEnabled,
+                enabled = !state.energyLoading,
+                onChange = { checked -> viewModel.setLed(checked) },
+            )
+            Text(
+                "Spegne tutti i LED della Station, incluso il LED Internet: il firmware non ha un comando selettivo per il solo LED Internet. Il risparmio energetico della CPU è un'altra impostazione.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 // ------------------------------------------------------------------ DNS
 
 @Composable

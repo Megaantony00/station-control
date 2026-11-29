@@ -361,6 +361,65 @@ class WebStationClient(
             }
         }
 
+    // ---------------------------------------------------------------- energia / LED
+
+    suspend fun energySettings(): Result<EnergySettings> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (sessionId == null) login().getOrThrow()
+            val token = settingsCsrf()
+            val raw = request(
+                "GET",
+                "/data/settings_energy_settings.json?_=${System.currentTimeMillis()}&csrf_token=$token",
+                refererPath = "/settings.html",
+            ).getOrThrow()
+            val map = flattenStationJson(raw)
+            if (map.isEmpty()) error("Impostazioni energia non leggibili")
+            EnergySettings(
+                ledEnabled = map["led_status"] == "1",
+                usbPortEnabled = map["usb_port"] == "1",
+                fxsEnabled = map["fxs_status"] == "1",
+                cpuPowerSaving = map["cpu_power_saving_status"] == "1",
+                raw = map,
+            )
+        }
+    }
+
+    /**
+     * Il firmware espone un solo LED status globale: `led_status=0` spegne tutti i LED.
+     * `led_power`/`led_power_brightness` sono letti ma la scrittura è commentata nella UI.
+     */
+    suspend fun setLedEnabled(enabled: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (sessionId == null) login().getOrThrow()
+            val token = settingsCsrf()
+            val raw = request(
+                "GET",
+                "/data/settings_energy_settings.json?_=${System.currentTimeMillis()}&csrf_token=$token",
+                refererPath = "/settings.html",
+            ).getOrThrow()
+            val map = flattenStationJson(raw)
+            if (map.isEmpty()) error("Impostazioni energia non leggibili")
+            val fields = listOf(
+                "usb_port" to (map["usb_port"] ?: "0"),
+                "led_status" to if (enabled) "1" else "0",
+                "fxs_status" to (map["fxs_status"] ?: "0"),
+                "cpu_power_saving_status" to (map["cpu_power_saving_status"] ?: "0"),
+            )
+            val body = fields.joinToString("&") { (key, value) -> "$key=${encode(value)}" }
+            val response = request(
+                "POST",
+                "/data/settings_energy_settings.json?_=${System.currentTimeMillis()}&csrf_token=$token",
+                body,
+                refererPath = "/settings.html",
+            ).getOrThrow()
+            expectOk(response, "LED non modificato")
+            val check = energySettings().getOrThrow()
+            if (check.ledEnabled != enabled) {
+                error("La Station non ha applicato il LED status")
+            }
+        }
+    }
+
     /** Port forwarding: legge e riscrive l'intera lista (la Station non ha "aggiungi"). */
     suspend fun portForwarding(): Result<List<PortForwardRule>> = withContext(Dispatchers.IO) {
         runCatching {

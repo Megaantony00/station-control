@@ -1,6 +1,6 @@
 {
-  "versionCode": 56,
-  "versionName": "1.9.3",
-  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.3/StationApp-1.9.3-release.apk",
-  "notes": "Nuovo interruttore Server DHCP (principale e ospiti) nella scheda Rete, con verifica della scrittura. Scroll verticale a tutta pagina, verifica DNS/canale, swipe orizzontale ed etichette 2.4/5 GHz rosse."
+  "versionCode": 57,
+  "versionName": "1.9.4",
+  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.4/StationApp-1.9.4-release.apk",
+  "notes": "Interruttore LED globale nella scheda Rete (spegne tutti i LED; il firmware non ha un controllo selettivo per il solo LED Internet). Include DHCP server, scroll verticale a tutta pagina e verifiche DNS/canale."
 }

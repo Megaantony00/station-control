@@ -141,6 +141,12 @@ class StationRepository(private val settings: RouterSettings) {
             clientFor(activeHost()).setDhcp(mainEnabled, guestEnabled)
         }
 
+    suspend fun energySettings(): Result<EnergySettings> = clientFor(activeHost()).energySettings()
+
+    suspend fun setLedEnabled(enabled: Boolean): Result<Unit> = mutex.withLock {
+        clientFor(activeHost()).setLedEnabled(enabled)
+    }
+
     suspend fun wifiSchedule(): Result<WifiScheduleInfo> = clientFor(activeHost()).wifiSchedule()
 
     suspend fun setWifiSchedule(enabled: Boolean, rules: List<WifiScheduleRule>): Result<Unit> =

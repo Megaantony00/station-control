@@ -14,6 +14,7 @@ import it.remake.station.data.DnsSettings
 import it.remake.station.data.DosRule
 import it.remake.station.data.DosSettings
 import it.remake.station.data.DynDnsSettings
+import it.remake.station.data.EnergySettings
 import it.remake.station.data.EventLogEntry
 import it.remake.station.data.LanSettings
 import it.remake.station.data.MacRule
@@ -74,6 +75,9 @@ data class UiState(
     /** LAN / server DHCP. */
     val lan: LanSettings? = null,
     val lanLoading: Boolean = false,
+    /** Energia / LED. */
+    val energy: EnergySettings? = null,
+    val energyLoading: Boolean = false,
     /** Port forwarding. */
     val portForward: List<PortForwardRule>? = null,
     val portLoading: Boolean = false,
@@ -364,6 +368,7 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                 accessControlLoading = true,
                 triggerLoading = true,
                 lanLoading = true,
+                energyLoading = true,
             )
         }
         repository.eventLog()
@@ -396,6 +401,11 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(lan = lan, lanLoading = false) }
             }
             .onFailure { _state.update { it.copy(lanLoading = false) } }
+        repository.energySettings()
+            .onSuccess { energy ->
+                _state.update { it.copy(energy = energy, energyLoading = false) }
+            }
+            .onFailure { _state.update { it.copy(energyLoading = false) } }
     }
 
     // ---------------------------------------------------------------- WPS e Wi-Fi avanzato
@@ -933,6 +943,32 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             lanLoading = false,
                             message = error.message ?: "Server DHCP non modificato",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun setLed(enabled: Boolean) {
+        if (_state.value.energyLoading) return
+        _state.update { it.copy(energyLoading = true) }
+        viewModelScope.launch {
+            repository.setLedEnabled(enabled)
+                .onSuccess {
+                    val actual = repository.energySettings().getOrNull()
+                    _state.update {
+                        it.copy(
+                            energyLoading = false,
+                            energy = actual ?: it.energy?.copy(ledEnabled = enabled),
+                            message = if (enabled) "LED accesi" else "LED spenti (tutti)",
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(
+                            energyLoading = false,
+                            message = error.message ?: "LED non modificato",
                         )
                     }
                 }
