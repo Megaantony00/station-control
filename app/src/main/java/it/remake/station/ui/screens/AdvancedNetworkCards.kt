@@ -34,9 +34,11 @@ import it.remake.station.data.DosRule
 import it.remake.station.data.DosSettings
 import it.remake.station.data.DynDnsSettings
 import it.remake.station.data.WolSettings
+import it.remake.station.ui.ExpandableSectionCard
 import it.remake.station.ui.SectionCard
 import it.remake.station.ui.StationViewModel
 import it.remake.station.ui.UiState
+import it.remake.station.ui.tr
 
 // ------------------------------------------------------------------ componenti comuni
 
@@ -126,7 +128,7 @@ internal fun AdvField(
         trailingIcon = if (password) {
             {
                 TextButton(onClick = { visible = !visible }) {
-                    Text(if (visible) "Nascondi" else "Mostra")
+                    Text(if (visible) tr("Nascondi", "Hide") else tr("Mostra", "Show"))
                 }
             }
         } else {
@@ -141,36 +143,42 @@ internal fun AdvField(
 fun DhcpCard(state: UiState, viewModel: StationViewModel) {
     val lan = state.lan
     SectionCard(
-        "Server DHCP",
+        tr("Server DHCP", "DHCP server"),
         when {
-            lan == null -> "Lettura in corso"
-            lan.dhcpEnabled -> "Attivo"
-            else -> "Disattivato"
+            lan == null -> tr("Lettura in corso", "Loading")
+            lan.dhcpEnabled -> tr("Attivo", "On")
+            else -> tr("Disattivato", "Off")
         },
     ) {
         if (lan == null) {
             Text(
-                "Impostazioni LAN non leggibili: il server DHCP non è modificabile da qui.",
+                tr(
+                    "Impostazioni LAN non leggibili: il server DHCP non è modificabile da qui.",
+                    "LAN settings unavailable: the DHCP server cannot be changed here.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             AdvToggle(
-                label = "Server DHCP principale",
+                label = tr("Server DHCP principale", "Main DHCP server"),
                 checked = lan.dhcpEnabled,
                 enabled = !state.lanLoading,
                 onChange = { checked -> viewModel.setDhcp(checked, lan.guestDhcpEnabled) },
             )
             if (lan.raw.containsKey("LanDHCP_guest")) {
                 AdvToggle(
-                    label = "Server DHCP ospiti",
+                    label = tr("Server DHCP ospiti", "Guest DHCP server"),
                     checked = lan.guestDhcpEnabled,
                     enabled = !state.lanLoading,
                     onChange = { checked -> viewModel.setDhcp(lan.dhcpEnabled, checked) },
                 )
             }
             Text(
-                "Sulla seconda Station il DHCP va spento; sulla prima lascialo attivo. Se il firmware non applica la modifica, l'app lo segnala.",
+                tr(
+                    "Sulla seconda Station il DHCP va spento; sulla prima lascialo attivo. Se il firmware non applica la modifica, l'app lo segnala.",
+                    "Turn DHCP off on the second Station; leave it on for the first. If the firmware ignores the change, the app reports it.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -183,29 +191,32 @@ fun DhcpCard(state: UiState, viewModel: StationViewModel) {
 @Composable
 fun LedCard(state: UiState, viewModel: StationViewModel) {
     val energy = state.energy
-    SectionCard(
+    ExpandableSectionCard(
         "LED",
         when {
-            energy == null -> "Lettura in corso"
-            energy.ledSavingEnabled -> "Risparmio energetico LED"
-            else -> "LED normali"
+            energy == null -> tr("Lettura in corso", "Loading")
+            energy.ledSavingEnabled -> tr("Risparmio energetico LED", "LED power saving")
+            else -> tr("LED normali", "Normal LEDs")
         },
     ) {
         if (energy == null) {
             Text(
-                "Impostazioni energia non leggibili.",
+                tr("Impostazioni energia non leggibili.", "Power settings unavailable."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             AdvToggle(
-                label = "Risparmio energetico LED",
+                label = tr("Risparmio energetico LED", "LED power saving"),
                 checked = energy.ledSavingEnabled,
                 enabled = !state.energyLoading,
                 onChange = { checked -> viewModel.setLedSaving(checked) },
             )
             Text(
-                "Attivo: spegne i LED fissi; restano accesi Power e i LED lampeggianti.",
+                tr(
+                    "Attivo: spegne i LED fissi; restano accesi Power e i LED lampeggianti.",
+                    "On: turns off steady LEDs; Power and blinking LEDs stay on.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -225,29 +236,47 @@ fun DnsCard(state: UiState, viewModel: StationViewModel) {
     var ip6Primary by remember(dns) { mutableStateOf(dns?.ip6Primary.orEmpty()) }
     var ip6Secondary by remember(dns) { mutableStateOf(dns?.ip6Secondary.orEmpty()) }
 
-    SectionCard(
+    ExpandableSectionCard(
         "DNS",
         when {
-            dns == null -> "Lettura in corso"
-            auto -> "Automatico"
-            else -> "Manuale"
+            dns == null -> tr("Lettura in corso", "Loading")
+            auto -> tr("Automatico", "Automatic")
+            else -> tr("Manuale", "Manual")
         },
     ) {
         if (dns == null) {
             Text(
-                "La Station non ha restituito i DNS manuali. Puoi comunque vedere i DNS in uso nella card Internet.",
+                tr(
+                    "La Station non ha restituito i DNS manuali. Puoi comunque vedere i DNS in uso nella card Internet.",
+                    "The Station did not return manual DNS. You can still see the DNS in use in the Internet card.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            AdvToggle("Configurazione automatica (dal provider)", auto) { auto = it }
+            AdvToggle(
+                tr("Configurazione automatica (dal provider)", "Automatic configuration (from provider)"),
+                auto,
+            ) { auto = it }
             if (!auto) {
-                AdvToggle("Applica a tutti i dispositivi", configureAll) { configureAll = it }
+                AdvToggle(tr("Applica a tutti i dispositivi", "Apply to all devices"), configureAll) {
+                    configureAll = it
+                }
                 if (configureAll) {
-                    AdvField("DNS IPv4 primario", ip4Primary, { ip4Primary = it })
-                    AdvField("DNS IPv4 secondario (opzionale)", ip4Secondary, { ip4Secondary = it })
-                    AdvField("DNS IPv6 primario (opzionale)", ip6Primary, { ip6Primary = it })
-                    AdvField("DNS IPv6 secondario (opzionale)", ip6Secondary, { ip6Secondary = it })
+                    AdvField(tr("DNS IPv4 primario", "Primary IPv4 DNS"), ip4Primary, { ip4Primary = it })
+                    AdvField(
+                        tr("DNS IPv4 secondario (opzionale)", "Secondary IPv4 DNS (optional)"),
+                        ip4Secondary,
+                        { ip4Secondary = it },
+                    )
+                    AdvField(tr("DNS IPv6 primario (opzionale)", "Primary IPv6 DNS (optional)"), ip6Primary, {
+                        ip6Primary = it
+                    })
+                    AdvField(
+                        tr("DNS IPv6 secondario (opzionale)", "Secondary IPv6 DNS (optional)"),
+                        ip6Secondary,
+                        { ip6Secondary = it },
+                    )
                 }
             }
             Button(
@@ -257,10 +286,19 @@ fun DnsCard(state: UiState, viewModel: StationViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !state.dnsLoading,
             ) {
-                Text(if (state.dnsLoading) "Salvataggio..." else "Salva DNS")
+                Text(
+                    if (state.dnsLoading) {
+                        tr("Salvataggio...", "Saving...")
+                    } else {
+                        tr("Salva DNS", "Save DNS")
+                    },
+                )
             }
             Text(
-                "Un DNS sbagliato fa perdere internet a tutti i dispositivi. Se non sei sicuro, lascia automatico.",
+                tr(
+                    "Un DNS sbagliato fa perdere internet a tutti i dispositivi. Se non sei sicuro, lascia automatico.",
+                    "Wrong DNS makes every device lose internet. If unsure, leave it automatic.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -279,27 +317,33 @@ fun DynDnsCard(state: UiState, viewModel: StationViewModel) {
     var account by remember(ddns) { mutableStateOf(ddns?.account.orEmpty()) }
     var password by remember(ddns) { mutableStateOf(ddns?.password.orEmpty()) }
 
-    SectionCard("DynDNS", if (ddns?.enabled == true) "Attivo" else "Disattivato") {
+    ExpandableSectionCard(
+        "DynDNS",
+        if (ddns?.enabled == true) tr("Attivo", "On") else tr("Disattivato", "Off"),
+    ) {
         if (ddns == null) {
             Text(
-                "Impostazioni non leggibili. Ricarica la scheda Rete per riprovare.",
+                tr(
+                    "Impostazioni non leggibili. Ricarica la scheda Rete per riprovare.",
+                    "Settings unavailable. Reload the Network tab to try again.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            AdvToggle("DynDNS attivo", enabled) { enabled = it }
+            AdvToggle(tr("DynDNS attivo", "DynDNS on"), enabled) { enabled = it }
             ChoiceField(
                 label = "Provider",
                 value = provider,
                 options = DynDnsSettings.PROVIDERS.map { it to it },
                 onSelect = { provider = it },
             )
-            AdvField("Dominio", domain, { domain = it })
+            AdvField(tr("Dominio", "Domain"), domain, { domain = it })
             AdvField("Account", account, { account = it })
             AdvField("Password", password, { password = it }, password = true)
             if (ddns.status.isNotBlank()) {
                 Text(
-                    "Stato: ${ddns.status}",
+                    tr("Stato: ${ddns.status}", "Status: ${ddns.status}"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -309,10 +353,19 @@ fun DynDnsCard(state: UiState, viewModel: StationViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !state.dyndnsLoading,
             ) {
-                Text(if (state.dyndnsLoading) "Salvataggio..." else "Salva DynDNS")
+                Text(
+                    if (state.dyndnsLoading) {
+                        tr("Salvataggio...", "Saving...")
+                    } else {
+                        tr("Salva DynDNS", "Save DynDNS")
+                    },
+                )
             }
             Text(
-                "Le credenziali del provider restano nella Station. Servono solo se hai un dominio dinamico.",
+                tr(
+                    "Le credenziali del provider restano nella Station. Servono solo se hai un dominio dinamico.",
+                    "Provider credentials stay in the Station. They are only needed for a dynamic domain.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -329,21 +382,33 @@ fun WolCard(state: UiState, viewModel: StationViewModel) {
     var publicPort by remember(wol) { mutableStateOf(wol.publicPort) }
     var lanPort by remember(wol) { mutableStateOf(wol.lanPort) }
 
-    SectionCard("Wake-on-LAN", if (enabled) "Attivo" else "Disattivato") {
-        AdvToggle("Abilita Wake-on-LAN", enabled) { enabled = it }
+    ExpandableSectionCard(
+        "Wake-on-LAN",
+        if (enabled) tr("Attivo", "On") else tr("Disattivato", "Off"),
+    ) {
+        AdvToggle(tr("Abilita Wake-on-LAN", "Enable Wake-on-LAN"), enabled) { enabled = it }
         if (enabled) {
-            AdvField("Porta pubblica", publicPort, { publicPort = it }, numeric = true)
-            AdvField("Porta LAN", lanPort, { lanPort = it }, numeric = true)
+            AdvField(tr("Porta pubblica", "Public port"), publicPort, { publicPort = it }, numeric = true)
+            AdvField(tr("Porta LAN", "LAN port"), lanPort, { lanPort = it }, numeric = true)
         }
         Button(
             onClick = { viewModel.saveWol(enabled, publicPort, lanPort) },
             modifier = Modifier.fillMaxWidth(),
             enabled = !state.wolLoading,
         ) {
-            Text(if (state.wolLoading) "Salvataggio..." else "Salva Wake-on-LAN")
+            Text(
+                if (state.wolLoading) {
+                    tr("Salvataggio...", "Saving...")
+                } else {
+                    tr("Salva Wake-on-LAN", "Save Wake-on-LAN")
+                },
+            )
         }
         Text(
-            "Il dispositivo da accendere deve supportare il Wake-on-LAN e restare collegato via cavo.",
+            tr(
+                "Il dispositivo da accendere deve supportare il Wake-on-LAN e restare collegato via cavo.",
+                "The device to wake must support Wake-on-LAN and stay connected by cable.",
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -358,25 +423,37 @@ fun DmzCard(state: UiState, viewModel: StationViewModel) {
     var enabled by remember(dmz) { mutableStateOf(dmz.enabled) }
     var ip by remember(dmz) { mutableStateOf(dmz.ip) }
 
-    SectionCard("DMZ (host esposto)", if (enabled) "Attiva" else "Disattivata") {
+    ExpandableSectionCard(
+        tr("DMZ (host esposto)", "DMZ (exposed host)"),
+        if (enabled) tr("Attiva", "On") else tr("Disattivata", "Off"),
+    ) {
         if (dmz.publicIp.isNotBlank()) {
             Text(
-                "IP pubblico: ${dmz.publicIp}",
+                tr("IP pubblico: ${dmz.publicIp}", "Public IP: ${dmz.publicIp}"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        AdvToggle("Esponi un dispositivo in DMZ", enabled) { enabled = it }
-        AdvField("IP locale del dispositivo", ip, { ip = it })
+        AdvToggle(tr("Esponi un dispositivo in DMZ", "Expose a device in DMZ"), enabled) { enabled = it }
+        AdvField(tr("IP locale del dispositivo", "Device local IP"), ip, { ip = it })
         Button(
             onClick = { viewModel.saveDmz(enabled, ip) },
             modifier = Modifier.fillMaxWidth(),
             enabled = !state.dmzLoading,
         ) {
-            Text(if (state.dmzLoading) "Salvataggio..." else "Salva DMZ")
+            Text(
+                if (state.dmzLoading) {
+                    tr("Salvataggio...", "Saving...")
+                } else {
+                    tr("Salva DMZ", "Save DMZ")
+                },
+            )
         }
         Text(
-            "La DMZ apre tutte le porte verso un solo dispositivo: usala solo se il dispositivo ha un IP fisso e sai cosa stai facendo.",
+            tr(
+                "La DMZ apre tutte le porte verso un solo dispositivo: usala solo se il dispositivo ha un IP fisso e sai cosa stai facendo.",
+                "DMZ opens every port to a single device: use it only if that device has a fixed IP and you know what you are doing.",
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
@@ -392,24 +469,33 @@ fun DosCard(state: UiState, viewModel: StationViewModel) {
     var showDetails by remember { mutableStateOf(false) }
     val current = dos
 
-    SectionCard("Protezione DoS", if (current?.enabled == true) "Attiva" else "Disattivata") {
+    ExpandableSectionCard(
+        tr("Protezione DoS", "DoS protection"),
+        if (current?.enabled == true) tr("Attiva", "On") else tr("Disattivata", "Off"),
+    ) {
         if (current == null) {
             Text(
-                "Lettura in corso.",
+                tr("Lettura in corso.", "Loading."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            AdvToggle("Protezione DoS", current.enabled) { checked ->
+            AdvToggle(tr("Protezione DoS", "DoS protection"), current.enabled) { checked ->
                 dos = current.copy(enabled = checked)
             }
             if (current.enabled) {
                 TextButton(onClick = { showDetails = !showDetails }) {
                     Text(
                         if (showDetails) {
-                            "Nascondi le ${current.rules.size} protezioni"
+                            tr(
+                                "Nascondi le ${current.rules.size} protezioni",
+                                "Hide the ${current.rules.size} protections",
+                            )
                         } else {
-                            "Mostra le ${current.rules.size} protezioni"
+                            tr(
+                                "Mostra le ${current.rules.size} protezioni",
+                                "Show the ${current.rules.size} protections",
+                            )
                         },
                     )
                 }
@@ -441,10 +527,13 @@ fun DosCard(state: UiState, viewModel: StationViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 enabled = dos != null,
             ) {
-                Text("Salva protezione DoS")
+                Text(tr("Salva protezione DoS", "Save DoS protection"))
             }
             Text(
-                "Le soglie sono il numero di pacchetti al secondo oltre il quale scatta la protezione.",
+                tr(
+                    "Le soglie sono il numero di pacchetti al secondo oltre il quale scatta la protezione.",
+                    "Thresholds are the packets per second that trigger the protection.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -464,7 +553,7 @@ private fun DosRuleRow(
             OutlinedTextField(
                 value = rule.threshold,
                 onValueChange = onThreshold,
-                label = { Text("Soglia (pps)") },
+                label = { Text(tr("Soglia (pps)", "Threshold (pps)")) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),

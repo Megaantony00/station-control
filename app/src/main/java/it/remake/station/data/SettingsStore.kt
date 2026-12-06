@@ -11,6 +11,21 @@ enum class ProfileMode { AUTO, HOME, REMOTE }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+enum class LanguageMode { SYSTEM, ITALIAN, ENGLISH }
+
+/**
+ * Una Station salvata dall'utente. Il profilo contiene solo ciò che serve per
+ * collegarsi: nome scelto, URL, credenziali e URL remoto opzionale.
+ */
+data class StationProfile(
+    val id: String,
+    val name: String,
+    val host: String,
+    val remoteHost: String = "",
+    val username: String = RouterSettings.DEFAULT_USER,
+    val password: String = "",
+)
+
 /** Impostazioni locali: URL, credenziali della UI web, modalità demo. */
 data class RouterSettings(
     val host: String = DEFAULT_HOST,
@@ -21,6 +36,10 @@ data class RouterSettings(
     val mode: ProfileMode = ProfileMode.AUTO,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val updateUrl: String = DEFAULT_UPDATE_URL,
+    /** Blocco con impronta/PIN all'avvio; vale anche per la build di release. */
+    val biometricEnabled: Boolean = true,
+    /** Lingua dell'app; il default segue la lingua di sistema. */
+    val language: LanguageMode = LanguageMode.SYSTEM,
 ) {
     companion object {
         const val DEFAULT_HOST = "http://vodafone.station"
@@ -28,9 +47,27 @@ data class RouterSettings(
         const val DEFAULT_UPDATE_URL = "https://raw.githubusercontent.com/Megaantony00/station-control/main/update.json"
         val KNOWN_HOSTS = listOf(
             "http://vodafone.station",
-            "http://192.168.0.1",
             "http://192.168.1.1",
         )
+
+        /** Normalizza un URL scritto a mano: aggiunge lo schema e tiene solo host/porta. */
+        fun normalizeHost(raw: String): String {
+            var value = raw.trim()
+            if (value.isBlank()) return ""
+            val scheme = when {
+                value.startsWith("https://") -> "https://"
+                value.startsWith("http://") -> "http://"
+                else -> {
+                    value = "http://$value"
+                    "http://"
+                }
+            }
+            val host = value.removePrefix("http://").removePrefix("https://")
+                .substringBefore('/')
+                .trim()
+            if (host.isBlank()) return ""
+            return scheme + host
+        }
     }
 }
 
@@ -100,6 +137,12 @@ class SettingsStore(context: Context) {
             }.getOrDefault(ThemeMode.SYSTEM),
             updateUrl = prefs.getString(KEY_UPDATE_URL, RouterSettings.DEFAULT_UPDATE_URL).orEmpty()
                 .ifBlank { RouterSettings.DEFAULT_UPDATE_URL },
+            biometricEnabled = prefs.getBoolean(KEY_BIOMETRIC, true),
+            language = runCatching {
+                LanguageMode.valueOf(
+                    prefs.getString(KEY_LANGUAGE, LanguageMode.SYSTEM.name)!!,
+                )
+            }.getOrDefault(LanguageMode.SYSTEM),
         )
     }
 
@@ -113,7 +156,82 @@ class SettingsStore(context: Context) {
             .putString(KEY_MODE, settings.mode.name)
             .putString(KEY_THEME, settings.theme.name)
             .putString(KEY_UPDATE_URL, settings.updateUrl)
+            .putBoolean(KEY_BIOMETRIC, settings.biometricEnabled)
+            .putString(KEY_LANGUAGE, settings.language.name)
             .apply()
+    }
+
+    /** Profili delle Station configurate. La funzione è opzionale e disattiva di default. */
+    fun loadProfiles(): List<StationProfile> {
+        val raw = prefs.getString(KEY_PROFILES, null) ?: return emptyList()
+        return runCatching {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val o = array.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id", "").trim()
+                if (id.isEmpty()) return@mapNotNull null
+                StationProfile(
+                    id = id,
+                    name = o.optString("name", "Station").ifBlank { "Station" },
+                    host = o.optString("host", RouterSettings.DEFAULT_HOST)
+                        .ifBlank { RouterSettings.DEFAULT_HOST },
+                    remoteHost = o.optString("remoteHost", ""),
+                    username = o.optString("username", RouterSettings.DEFAULT_USER)
+                        .ifBlank { RouterSettings.DEFAULT_USER },
+                    password = o.optString("password", ""),
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveProfiles(profiles: List<StationProfile>) {
+        val array = org.json.JSONArray()
+        profiles.forEach { profile ->
+            array.put(
+                org.json.JSONObject()
+                    .put("id", profile.id)
+                    .put("name", profile.name)
+                    .put("host", profile.host)
+                    .put("remoteHost", profile.remoteHost)
+                    .put("username", profile.username)
+                    .put("password", profile.password),
+            )
+        }
+        prefs.edit().putString(KEY_PROFILES, array.toString()).apply()
+    }
+
+    fun loadMultiStation(): Boolean = prefs.getBoolean(KEY_MULTI_STATION, false)
+
+    fun saveMultiStation(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MULTI_STATION, enabled).apply()
+    }
+
+    fun loadActiveProfileId(): String? = prefs.getString(KEY_ACTIVE_PROFILE, null)
+
+    fun saveActiveProfileId(id: String?) {
+        prefs.edit().apply {
+            if (id.isNullOrBlank()) remove(KEY_ACTIVE_PROFILE) else putString(KEY_ACTIVE_PROFILE, id)
+        }.apply()
+    }
+
+    /** URL personalizzati aggiunti con il riquadro tratteggiato. */
+    fun loadCustomHosts(): List<String> {
+        val raw = prefs.getString(KEY_CUSTOM_HOSTS, null) ?: return emptyList()
+        return runCatching {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                RouterSettings.normalizeHost(array.optString(i, "")).ifBlank { null }
+            }.distinct()
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveCustomHosts(hosts: List<String>) {
+        val array = org.json.JSONArray()
+        hosts.map { RouterSettings.normalizeHost(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .forEach { array.put(it) }
+        prefs.edit().putString(KEY_CUSTOM_HOSTS, array.toString()).apply()
     }
 
     /** Regole di blocco gestite dall'app (la Station non le espone in lettura). */
@@ -174,11 +292,17 @@ class SettingsStore(context: Context) {
         const val KEY_MODE = "profile_mode"
         const val KEY_THEME = "theme_mode"
         const val KEY_UPDATE_URL = "update_url"
+        const val KEY_BIOMETRIC = "biometric_enabled"
+        const val KEY_LANGUAGE = "language_mode"
+        const val KEY_PROFILES = "station_profiles"
+        const val KEY_MULTI_STATION = "multi_station"
+        const val KEY_ACTIVE_PROFILE = "active_profile"
+        const val KEY_CUSTOM_HOSTS = "custom_hosts"
         const val KEY_BLOCKED = "blocked_rules"
         const val KEY_ALIASES = "device_aliases"
         const val KEY_KINDS = "device_kinds"
         const val KEY_SCHEMA = "schema_version"
-        const val SCHEMA_VERSION = 4
+        const val SCHEMA_VERSION = 6
     }
 }
 

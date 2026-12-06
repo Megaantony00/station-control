@@ -1,5 +1,8 @@
 package it.remake.station.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,11 +32,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
@@ -47,9 +55,12 @@ import it.remake.station.data.HomeDevice
 import it.remake.station.data.WifiBand
 import it.remake.station.data.WifiScheduleRule
 import it.remake.station.data.WifiGeneral
+import it.remake.station.ui.ExpandableSectionCard
 import it.remake.station.ui.SectionCard
 import it.remake.station.ui.StationViewModel
 import it.remake.station.ui.UiState
+import it.remake.station.ui.tr
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,10 +70,25 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var band5 by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    var band5 by rememberSaveable { mutableStateOf(false) }
+    val cardFlip = remember { Animatable(0f) }
     var pickDevice by remember { mutableStateOf(false) }
     var addSchedule by remember { mutableStateOf(false) }
     var editSchedule by remember { mutableStateOf<Pair<Int, WifiScheduleRule>?>(null) }
+
+    fun switchBand() {
+        if (cardFlip.isRunning) return
+        scope.launch {
+            // Mezzo giro in uscita, cambio contenuto, mezzo giro in entrata:
+            // il testo resta leggibile e non appare mai specchiato.
+            cardFlip.animateTo(90f, tween(220, easing = FastOutSlowInEasing))
+            band5 = !band5
+            cardFlip.snapTo(-90f)
+            cardFlip.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
+        }
+    }
 
     PullToRefreshBox(
         isRefreshing = state.wifiLoading,
@@ -92,13 +118,16 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
         }
 
         if (wifi == null) {
-            SectionCard("Wi-Fi", "Lettura delle impostazioni in corso…") {
+            SectionCard("Wi-Fi", tr("Lettura delle impostazioni in corso…", "Loading settings…")) {
                 Text(
-                    state.message ?: "Se resta così, la Station non ha risposto.",
+                    state.message ?: tr(
+                        "Se resta così, la Station non ha risposto.",
+                        "If this persists, the Station did not respond.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Button(onClick = viewModel::loadWifi, modifier = Modifier.fillMaxWidth()) {
-                    Text("Ricarica")
+                    Text(tr("Ricarica", "Reload"))
                 }
             }
             return@Column
@@ -107,22 +136,38 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
         SectionCard(
             title = "",
             titleContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !cardFlip.isRunning) { switchBand() },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            tr("Wi-Fi principale", "Main Wi-Fi"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            if (band5) "5 GHz" else "2.4 GHz",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Text(
-                        "Wi-Fi principale · ",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        if (band5) "5 GHz" else "2.4 GHz",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        tr("⇄  Cambia", "⇄  Switch"),
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { band5 = !band5 },
                     )
                 }
             },
             subtitle = (if (band5) wifi.b5 else wifi.b24).protection.ifBlank { null }?.uppercase(),
+            modifier = Modifier.graphicsLayer {
+                rotationY = cardFlip.value
+                cameraDistance = 20f * density
+                transformOrigin = TransformOrigin.Center
+            },
         ) {
             BandEditor(
                 band = if (band5) wifi.b5 else wifi.b24,
@@ -137,7 +182,7 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
             )
         }
 
-        SectionCard("Wi-Fi ospiti") {
+        SectionCard(tr("Wi-Fi ospiti", "Guest Wi-Fi")) {
             BandEditor(
                 band = wifi.guest,
                 reloadKey = state.wifiVersion,
@@ -150,14 +195,17 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
         WpsCard(state, viewModel)
         WifiChannelCard(state, viewModel)
 
-        SectionCard("Band steering", "Stesso nome per 2.4 e 5 GHz") {
+        ExpandableSectionCard(
+            tr("Band steering", "Band steering"),
+            tr("Stesso nome per 2.4 e 5 GHz", "Same name for 2.4 and 5 GHz"),
+        ) {
             val band = state.band
             if (band == null) {
-                Text("Lettura in corso.", style = MaterialTheme.typography.bodySmall)
+                Text(tr("Lettura in corso.", "Loading."), style = MaterialTheme.typography.bodySmall)
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        if (band.enabled) "Attivo" else "Spento",
+                        if (band.enabled) tr("Attivo", "On") else tr("Spento", "Off"),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Switch(
@@ -167,8 +215,12 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
                     )
                 }
                 Text(
-                    "La Station sceglie da sola la banda migliore per ogni dispositivo. " +
-                        "Ha effetto solo se 2.4 e 5 GHz hanno lo stesso nome.",
+                    tr(
+                        "La Station sceglie da sola la banda migliore per ogni dispositivo. " +
+                            "Ha effetto solo se 2.4 e 5 GHz hanno lo stesso nome.",
+                        "The Station picks the best band for each device. " +
+                            "It only works when 2.4 and 5 GHz share the same name.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -176,7 +228,10 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
                     wifi.b24.ssid != wifi.b5.ssid
                 ) {
                     Text(
-                        "I due nomi sono diversi: il band steering non ha effetto finche' non li allinei.",
+                        tr(
+                            "I due nomi sono diversi: il band steering non ha effetto finche' non li allinei.",
+                            "The two names differ: band steering has no effect until you align them.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -186,7 +241,7 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        "Escludi dispositivi dal band steering",
+                        tr("Escludi dispositivi dal band steering", "Exclude devices from band steering"),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
@@ -199,7 +254,7 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
                 if (band.macEnabled) {
                     if (band.devices.isEmpty()) {
                         Text(
-                            "Nessun dispositivo escluso.",
+                            tr("Nessun dispositivo escluso.", "No excluded devices."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -218,7 +273,7 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
                                 )
                             }
                             TextButton(onClick = { viewModel.removeBandDevice(device.mac) }) {
-                                Text("Rimuovi")
+                                Text(tr("Rimuovi", "Remove"))
                             }
                         }
                     }
@@ -226,19 +281,22 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
                         onClick = { pickDevice = true },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !state.bandLoading,
-                    ) { Text("Aggiungi dispositivo") }
+                    ) { Text(tr("Aggiungi dispositivo", "Add device")) }
                 }
             }
         }
 
-        SectionCard("Programmazione Wi-Fi", "Orari di accensione") {
+        ExpandableSectionCard(
+            tr("Programmazione Wi-Fi", "Wi-Fi schedule"),
+            tr("Orari di accensione", "On/off times"),
+        ) {
             val schedule = state.schedule
             if (schedule == null) {
-                Text("Lettura in corso.", style = MaterialTheme.typography.bodySmall)
+                Text(tr("Lettura in corso.", "Loading."), style = MaterialTheme.typography.bodySmall)
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        if (schedule.enabled) "Attiva" else "Spenta",
+                        if (schedule.enabled) tr("Attiva", "On") else tr("Spenta", "Off"),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Switch(
@@ -249,7 +307,10 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
                 }
                 if (schedule.rules.isEmpty()) {
                     Text(
-                        "Nessuna fascia: aggiungine una per spegnere il Wi-Fi a orari fissi.",
+                        tr(
+                            "Nessuna fascia: aggiungine una per spegnere il Wi-Fi a orari fissi.",
+                            "No time slots: add one to turn Wi-Fi off at fixed times.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -261,12 +322,12 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                (rule.name.ifBlank { "Fascia" }) + " · " + rule.dayLabel,
+                                (rule.name.ifBlank { tr("Fascia", "Slot") }) + " · " + rule.dayLabel,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
                                 "${rule.from} - ${rule.to}" +
-                                    if (!rule.enabled) " · disattivata" else "",
+                                    if (!rule.enabled) tr(" · disattivata", " · disabled") else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -274,23 +335,26 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
                         TextButton(
                             onClick = { editSchedule = index to rule },
                             enabled = !state.scheduleLoading,
-                        ) { Text("Modifica") }
+                        ) { Text(tr("Modifica", "Edit")) }
                         TextButton(
                             onClick = { viewModel.removeScheduleRule(index) },
                             enabled = !state.scheduleLoading,
-                        ) { Text("Elimina") }
+                        ) { Text(tr("Elimina", "Delete")) }
                     }
                 }
                 OutlinedButton(
                     onClick = { addSchedule = true },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !state.scheduleLoading,
-                ) { Text("Aggiungi fascia") }
+                ) { Text(tr("Aggiungi fascia", "Add slot")) }
             }
         }
-        SectionCard("Nota") {
+        SectionCard(tr("Nota", "Note")) {
             Text(
-                "Il salvataggio riavvia la rete Wi-Fi: i dispositivi si riconnettono da soli in pochi secondi.",
+                tr(
+                    "Il salvataggio riavvia la rete Wi-Fi: i dispositivi si riconnettono da soli in pochi secondi.",
+                    "Saving restarts the Wi-Fi network: devices reconnect by themselves within seconds.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -306,12 +370,15 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
             }
         AlertDialog(
             onDismissRequest = { pickDevice = false },
-            title = { Text("Dispositivi connessi") },
+            title = { Text(tr("Dispositivi connessi", "Connected devices")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (connected.isEmpty()) {
                         Text(
-                            "Nessun dispositivo disponibile. Apri la Home per aggiornare l'elenco.",
+                            tr(
+                                "Nessun dispositivo disponibile. Apri la Home per aggiornare l'elenco.",
+                                "No devices available. Open Home to refresh the list.",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -330,7 +397,10 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(device.name ?: "Dispositivo", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    device.name ?: tr("Dispositivo", "Device"),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
                                 Text(
                                     device.mac ?: "",
                                     style = MaterialTheme.typography.labelSmall,
@@ -342,7 +412,7 @@ fun WifiScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier =
                 }
             },
             confirmButton = {
-                TextButton(onClick = { pickDevice = false }) { Text("Chiudi") }
+                TextButton(onClick = { pickDevice = false }) { Text(tr("Chiudi", "Close")) }
             },
         )
     }
@@ -384,14 +454,14 @@ private fun BandEditor(
     OutlinedTextField(
         value = ssid,
         onValueChange = { ssid = it },
-        label = { Text("Nome rete (SSID)") },
+        label = { Text(tr("Nome rete (SSID)", "Network name (SSID)")) },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
     )
     OutlinedTextField(
         value = password,
         onValueChange = { password = it },
-        label = { Text("Password") },
+        label = { Text(tr("Password", "Password")) },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -402,22 +472,22 @@ private fun BandEditor(
         ),
         trailingIcon = {
             TextButton(onClick = { visible = !visible }) {
-                Text(if (visible) "Nascondi" else "Mostra")
+                Text(if (visible) tr("Nascondi", "Hide") else tr("Mostra", "Show"))
             }
         },
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Rete attiva", style = MaterialTheme.typography.bodyMedium)
+        Text(tr("Rete attiva", "Network on"), style = MaterialTheme.typography.bodyMedium)
         Switch(checked = enabled, onCheckedChange = { enabled = it })
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Nome visibile", style = MaterialTheme.typography.bodyMedium)
+        Text(tr("Nome visibile", "Visible name"), style = MaterialTheme.typography.bodyMedium)
         Switch(checked = broadcast, onCheckedChange = { broadcast = it })
     }
     Button(
         onClick = { onSave(ssid.trim(), password, enabled, broadcast) },
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("Salva") }
+    ) { Text(tr("Salva", "Save")) }
 }
 
 

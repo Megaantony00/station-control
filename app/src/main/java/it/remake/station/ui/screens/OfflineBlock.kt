@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import it.remake.station.ui.SectionCard
 import it.remake.station.ui.VpnLauncher
+import it.remake.station.ui.tr
 
 /**
  * Schermata unica per quando la Station non risponde: niente dati vecchi a schermo,
@@ -32,8 +33,11 @@ fun OfflineBlock(
 
     Column(modifier.fillMaxWidth()) {
         SectionCard(
-            "Station non raggiungibile",
-            "Controlla di essere collegato al Wi-Fi di casa, oppure attiva la VPN se sei fuori casa.",
+            tr("Station non raggiungibile", "Station unreachable"),
+            tr(
+                "Controlla di essere collegato al Wi-Fi di casa, oppure attiva la VPN se sei fuori casa.",
+                "Check that you are connected to the home Wi-Fi, or turn on the VPN if you are away.",
+            ),
         ) {
             if (!error.isNullOrBlank()) {
                 Text(
@@ -47,23 +51,30 @@ fun OfflineBlock(
                     Button(
                         onClick = { VpnLauncher.open(context) },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Apri VPN") }
+                    ) { Text(tr("Apri VPN", "Open VPN")) }
                 }
                 OutlinedButton(
                     onClick = onRetry,
                     modifier = Modifier.weight(1f),
-                ) { Text("Riprova") }
+                ) { Text(tr("Riprova", "Retry")) }
             }
             if (showRemoteHint) {
                 Text(
-                    "Sei fuori casa? Attiva Tailscale e metti in Impostazioni → URL da fuori casa " +
-                        "l'indirizzo della Station, per esempio http://192.168.1.1",
+                    tr(
+                        "Sei fuori casa? Attiva Tailscale e metti in Impostazioni → URL da fuori casa " +
+                            "l'indirizzo della Station, per esempio http://192.168.1.1",
+                        "Are you away? Turn on Tailscale and set the Station address in Settings → " +
+                            "Remote URL, for example http://192.168.1.1",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
             Text(
-                "Se hai appena riavviato la Station, aspetta un minuto.",
+                tr(
+                    "Se hai appena riavviato la Station, aspetta un minuto.",
+                    "If you just restarted the Station, wait a minute.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import it.remake.station.data.PortForwardRule
+import it.remake.station.ui.tr
 
 /** Dialog per aggiungere una regola di port forwarding. */
 @Composable
@@ -40,13 +41,13 @@ fun PortForwardDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nuova regola") },
+        title = { Text(tr("Nuova regola", "New rule")) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Protocollo", style = MaterialTheme.typography.labelMedium)
+                Text(tr("Protocollo", "Protocol"), style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = protocol == "tcp",
@@ -63,7 +64,7 @@ fun PortForwardDialog(
                 OutlinedTextField(
                     value = ip,
                     onValueChange = { ip = it },
-                    label = { Text("IP locale (es. 192.168.1.20)") },
+                    label = { Text(tr("IP locale (es. 192.168.1.20)", "Local IP (e.g. 192.168.1.20)")) },
                     singleLine = true,
                     isError = ip.isNotBlank() && !PortForwardRule.validIp(ip),
                     modifier = Modifier.fillMaxWidth(),
@@ -76,7 +77,7 @@ fun PortForwardDialog(
                             publicPort = it
                             if (!localEdited) localPort = it
                         },
-                        label = { Text("Porta pubblica") },
+                        label = { Text(tr("Porta pubblica", "Public port")) },
                         singleLine = true,
                         isError = publicPort.isNotBlank() && !PortForwardRule.validPort(publicPort),
                         modifier = Modifier.weight(1f),
@@ -87,7 +88,7 @@ fun PortForwardDialog(
                             localPort = it
                             localEdited = true
                         },
-                        label = { Text("Porta locale") },
+                        label = { Text(tr("Porta locale", "Local port")) },
                         singleLine = true,
                         isError = localPort.isNotBlank() && !PortForwardRule.validPort(localPort),
                         modifier = Modifier.weight(1f),
@@ -97,19 +98,25 @@ fun PortForwardDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nome (facoltativo)") },
+                    label = { Text(tr("Nome (facoltativo)", "Name (optional)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 Text(
-                    "Puoi indicare una porta singola (8080) o un intervallo (3000-3010).",
+                    tr(
+                        "Puoi indicare una porta singola (8080) o un intervallo (3000-3010).",
+                        "You can enter a single port (8080) or a range (3000-3010).",
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (!valid) {
                     Text(
-                        "Controlla IP e porte prima di salvare.",
+                        tr(
+                            "Controlla IP e porte prima di salvare.",
+                            "Check IP and ports before saving.",
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -131,10 +138,10 @@ fun PortForwardDialog(
                     )
                     onDismiss()
                 },
-            ) { Text("Aggiungi") }
+            ) { Text(tr("Aggiungi", "Add")) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annulla") }
+            TextButton(onClick = onDismiss) { Text(tr("Annulla", "Cancel")) }
         },
     )
 }

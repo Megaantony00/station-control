@@ -28,24 +28,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
+import it.remake.station.data.AppLocale
 import it.remake.station.data.SettingsStore
 import it.remake.station.ui.StationTheme
 import org.json.JSONObject
 
 /** Pagine della Station raggiungibili dal menu della WebView. */
 private val STATION_PAGES = listOf(
-    "Panoramica" to "/overview.html",
+    AppLocale.t("Panoramica", "Overview") to "/overview.html",
     "Wi-Fi" to "/wifi.html#sub=35",
-    "Programmazione Wi-Fi" to "/wifi.html#sub=36",
+    AppLocale.t("Programmazione Wi-Fi", "Wi-Fi schedule") to "/wifi.html#sub=36",
     "WPS" to "/wifi.html#sub=37",
     "Band steering" to "/wifi.html#sub=band_steering",
-    "Filtro MAC" to "/wifi.html#sub=38",
-    "Associazione porte" to "/internet.html#sub=26",
+    AppLocale.t("Filtro MAC", "MAC filter") to "/wifi.html#sub=38",
+    AppLocale.t("Associazione porte", "Port mapping") to "/internet.html#sub=26",
     "Firewall" to "/internet.html#sub=22",
     "UPnP" to "/internet.html#sub=85",
-    "Stato" to "/status-and-support.html#sub=1",
-    "Riavvio" to "/status-and-support.html#sub=41",
-    "Eventi" to "/status-and-support.html#sub=6",
+    AppLocale.t("Stato", "Status") to "/status-and-support.html#sub=1",
+    AppLocale.t("Riavvio", "Restart") to "/status-and-support.html#sub=41",
+    AppLocale.t("Eventi", "Events") to "/status-and-support.html#sub=6",
     "WAN" to "/settings.html#sub=92",
 )
 
@@ -98,10 +99,15 @@ class WebUIActivity : FragmentActivity() {
                 Scaffold(
                     topBar = {
                         TopAppBar(
-                            title = { Text("Impostazioni Station") },
+                            title = {
+                                Text(AppLocale.t("Impostazioni Station", "Station settings"))
+                            },
                             actions = {
                                 TextButton(onClick = { menu = true }) {
-                                    Text("Pagine", color = MaterialTheme.colorScheme.onPrimary)
+                                    Text(
+                                        AppLocale.t("Pagine", "Pages"),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
                                 }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                     STATION_PAGES.forEach { (label, path) ->
@@ -115,7 +121,10 @@ class WebUIActivity : FragmentActivity() {
                                     }
                                 }
                                 TextButton(onClick = { finish() }) {
-                                    Text("Chiudi", color = MaterialTheme.colorScheme.onPrimary)
+                                    Text(
+                                        AppLocale.t("Chiudi", "Close"),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(

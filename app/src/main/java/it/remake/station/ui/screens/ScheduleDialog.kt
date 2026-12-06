@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import it.remake.station.data.WifiScheduleRule
+import it.remake.station.ui.tr
 
 private val TIME_REGEX = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
 
@@ -44,7 +45,15 @@ fun ScheduleDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Nuova fascia" else "Modifica fascia") },
+        title = {
+            Text(
+                if (initial == null) {
+                    tr("Nuova fascia", "New time slot")
+                } else {
+                    tr("Modifica fascia", "Edit time slot")
+                },
+            )
+        },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -53,18 +62,18 @@ fun ScheduleDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nome (facoltativo)") },
+                    label = { Text(tr("Nome (facoltativo)", "Name (optional)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Text("Giorni", style = MaterialTheme.typography.labelMedium)
+                Text(tr("Giorni", "Days"), style = MaterialTheme.typography.labelMedium)
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     WifiScheduleRule.DAY_CODES.forEach { code ->
-                        val label = WifiScheduleRule.DAY_LABELS[code] ?: code
+                        val label = WifiScheduleRule.dayName(code) ?: code
                         FilterChip(
                             selected = code in days,
                             onClick = {
@@ -79,7 +88,7 @@ fun ScheduleDialog(
                     OutlinedTextField(
                         value = from,
                         onValueChange = { from = it },
-                        label = { Text("Dalle") },
+                        label = { Text(tr("Dalle", "From")) },
                         singleLine = true,
                         isError = !TIME_REGEX.matches(from),
                         modifier = Modifier.weight(1f),
@@ -87,7 +96,7 @@ fun ScheduleDialog(
                     OutlinedTextField(
                         value = to,
                         onValueChange = { to = it },
-                        label = { Text("Alle") },
+                        label = { Text(tr("Alle", "To")) },
                         singleLine = true,
                         isError = !TIME_REGEX.matches(to),
                         modifier = Modifier.weight(1f),
@@ -99,13 +108,16 @@ fun ScheduleDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Fascia attiva", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("Fascia attiva", "Slot enabled"), style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = ruleEnabled, onCheckedChange = { ruleEnabled = it })
                 }
 
                 if (!valid) {
                     Text(
-                        "Scegli almeno un giorno e orari nel formato HH:MM.",
+                        tr(
+                            "Scegli almeno un giorno e orari nel formato HH:MM.",
+                            "Choose at least one day and times in HH:MM format.",
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -127,10 +139,14 @@ fun ScheduleDialog(
                     )
                     onDismiss()
                 },
-            ) { Text(if (initial == null) "Aggiungi" else "Salva") }
+            ) {
+                Text(
+                    if (initial == null) tr("Aggiungi", "Add") else tr("Salva", "Save"),
+                )
+            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annulla") }
+            TextButton(onClick = onDismiss) { Text(tr("Annulla", "Cancel")) }
         },
     )
 }

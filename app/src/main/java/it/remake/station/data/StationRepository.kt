@@ -44,7 +44,12 @@ class StationRepository(private val settings: RouterSettings) {
         }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
         if (candidates.isEmpty()) {
-            return Snapshot(settings.host, null, "Nessun indirizzo configurato", System.currentTimeMillis())
+            return Snapshot(
+                settings.host,
+                null,
+                AppLocale.t("Nessun indirizzo configurato", "No address configured"),
+                System.currentTimeMillis(),
+            )
         }
 
         var lastError: String? = null
@@ -65,7 +70,12 @@ class StationRepository(private val settings: RouterSettings) {
             lastError = result.exceptionOrNull()?.message
         }
 
-        return Snapshot(settings.host, null, lastError ?: "Station non raggiungibile", System.currentTimeMillis())
+        return Snapshot(
+            settings.host,
+            null,
+            lastError ?: AppLocale.t("Station non raggiungibile", "Station unreachable"),
+            System.currentTimeMillis(),
+        )
     }
 
     private fun demoSnapshot(): Snapshot =
@@ -88,7 +98,12 @@ class StationRepository(private val settings: RouterSettings) {
             val client = clientFor(activeHost())
             val state = client.macFilter().getOrThrow()
             if (state.allowListed) {
-                error("Filtro in whitelist: va modificato a mano dalla pagina web")
+                error(
+                AppLocale.t(
+                    "Filtro in whitelist: va modificato a mano dalla pagina web",
+                    "Whitelist filter: change it manually from the web page",
+                ),
+            )
             }
             client.saveMacFilter(
                 MacFilterState(

@@ -54,11 +54,11 @@ data class EventLogEntry(
 ) {
     val categoryLabel: String
         get() = when (category) {
-            "606004", "PAGE_EVENT_LOG_CATEGORIES_SYSTEM" -> "Sistema"
+            "606004", "PAGE_EVENT_LOG_CATEGORIES_SYSTEM" -> AppLocale.t("Sistema", "System")
             "606005", "PAGE_EVENT_LOG_CATEGORIES_WAN" -> "WAN"
             "606006", "PAGE_EVENT_LOG_CATEGORIES_LAN" -> "LAN"
-            "606007", "PAGE_EVENT_LOG_CATEGORIES_VOICE" -> "Voce"
-            "606008", "PAGE_EVENT_LOG_CATEGORIES_DATA" -> "Dati"
+            "606007", "PAGE_EVENT_LOG_CATEGORIES_VOICE" -> AppLocale.t("Voce", "Voice")
+            "606008", "PAGE_EVENT_LOG_CATEGORIES_DATA" -> AppLocale.t("Dati", "Data")
             "606027", "PAGE_EVENT_LOG_CATEGORIES_USB" -> "USB"
             "606010" -> "UMTS"
             "606028", "PAGE_EVENT_LOG_CATEGORIES_FIREWALL" -> "Firewall"
@@ -262,18 +262,18 @@ data class DosSettings(
         private data class Spec(val key: String, val label: String, val thresholdKey: String? = null)
 
         private val SPECS = listOf(
-            Spec("system_icmp", "ICMP verso il router", "system_icmp_text"),
-            Spec("ip_icmp", "ICMP verso la LAN", "ip_icmp_text"),
-            Spec("system_tcp", "TCP verso il router", "system_tcp_text"),
-            Spec("ip_tcp", "TCP verso la LAN", "ip_tcp_text"),
-            Spec("system_udp", "UDP verso il router", "system_udp_text"),
-            Spec("ip_udp", "UDP verso la LAN", "ip_udp_text"),
+            Spec("system_icmp", AppLocale.t("ICMP verso il router", "ICMP to router"), "system_icmp_text"),
+            Spec("ip_icmp", AppLocale.t("ICMP verso la LAN", "ICMP to LAN"), "ip_icmp_text"),
+            Spec("system_tcp", AppLocale.t("TCP verso il router", "TCP to router"), "system_tcp_text"),
+            Spec("ip_tcp", AppLocale.t("TCP verso la LAN", "TCP to LAN"), "ip_tcp_text"),
+            Spec("system_udp", AppLocale.t("UDP verso il router", "UDP to router"), "system_udp_text"),
+            Spec("ip_udp", AppLocale.t("UDP verso la LAN", "UDP to LAN"), "ip_udp_text"),
             Spec("icmp_smurf", "ICMP Smurf"),
-            Spec("ip_fragmentation", "Frammentazione IP"),
+            Spec("ip_fragmentation", AppLocale.t("Frammentazione IP", "IP fragmentation")),
             Spec("ip_land", "IP Land"),
             Spec("ip_spoof", "IP Spoofing"),
             Spec("tcpudp_portscan", "Port scan TCP/UDP"),
-            Spec("tcp_synwithdata", "TCP SYN con dati"),
+            Spec("tcp_synwithdata", AppLocale.t("TCP SYN con dati", "TCP SYN with data")),
             Spec("udp_bomb", "UDP Bomb"),
         )
 
@@ -335,7 +335,13 @@ data class AccessControlRule(
 ) {
     val summary: String
         get() = buildString {
-            append(if (policy == "accept") "Consenti" else "Blocca")
+            append(
+                if (policy == "accept") {
+                    AppLocale.t("Consenti", "Allow")
+                } else {
+                    AppLocale.t("Blocca", "Block")
+                },
+            )
             append(" · ").append(ipProtocol.uppercase())
             if (sourceIp.isNotBlank()) append(" · ").append(sourceIp)
             if (destinationIp.isNotBlank()) append(" → ").append(destinationIp)

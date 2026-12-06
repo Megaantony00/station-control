@@ -19,10 +19,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import it.remake.station.data.AppLocale
 import it.remake.station.data.WifiAdvancedSettings
-import it.remake.station.ui.SectionCard
+import it.remake.station.ui.ExpandableSectionCard
 import it.remake.station.ui.StationViewModel
 import it.remake.station.ui.UiState
+import it.remake.station.ui.tr
 
 // ------------------------------------------------------------------ WPS
 
@@ -32,54 +34,66 @@ fun WpsCard(state: UiState, viewModel: StationViewModel) {
     var enabled by remember(wps) { mutableStateOf(wps?.enabled ?: false) }
     var appliedTo by remember(wps) { mutableStateOf(wps?.appliedTo ?: "main") }
 
-    SectionCard(
+    ExpandableSectionCard(
         "WPS",
         when {
-            wps == null -> "Lettura in corso"
-            wps.superWifiActive -> "Non disponibile con Super Wi-Fi"
-            wps.enabled -> "Attivo"
-            else -> "Disattivato"
+            wps == null -> tr("Lettura in corso", "Loading")
+            wps.superWifiActive -> tr("Non disponibile con Super Wi-Fi", "Unavailable with Super Wi-Fi")
+            wps.enabled -> tr("Attivo", "On")
+            else -> tr("Disattivato", "Off")
         },
     ) {
         if (wps == null) {
             Text(
-                "Lettura in corso.",
+                tr("Lettura in corso.", "Loading."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             if (!wps.supported) {
                 Text(
-                    "WPS non è supportato con la protezione Wi-Fi attuale.",
+                    tr(
+                        "WPS non è supportato con la protezione Wi-Fi attuale.",
+                        "WPS is not supported with the current Wi-Fi security.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
             if (wps.superWifiActive) {
                 Text(
-                    "Super Wi-Fi è attivo e gestisce la configurazione: WPS non è modificabile da qui.",
+                    tr(
+                        "Super Wi-Fi è attivo e gestisce la configurazione: WPS non è modificabile da qui.",
+                        "Super Wi-Fi is active and manages the configuration: WPS cannot be changed here.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
             if (wps.wifiDisabled) {
                 Text(
-                    "Il Wi-Fi è disattivato: le modifiche avranno effetto quando lo riaccendi.",
+                    tr(
+                        "Il Wi-Fi è disattivato: le modifiche avranno effetto quando lo riaccendi.",
+                        "Wi-Fi is off: changes will apply when you turn it back on.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             AdvToggle(
-                label = "Connessione semplificata (WPS)",
+                label = tr("Connessione semplificata (WPS)", "Simple connection (WPS)"),
                 checked = enabled,
                 enabled = wps.supported && !wps.superWifiActive,
                 onChange = { enabled = it },
             )
             if (enabled) {
                 ChoiceField(
-                    label = "WPS applicato a",
+                    label = tr("WPS applicato a", "WPS applied to"),
                     value = appliedTo,
-                    options = listOf("main" to "Wi-Fi principale", "guest" to "Wi-Fi ospiti"),
+                    options = listOf(
+                        "main" to tr("Wi-Fi principale", "Main Wi-Fi"),
+                        "guest" to tr("Wi-Fi ospiti", "Guest Wi-Fi"),
+                    ),
                     onSelect = { appliedTo = it },
                 )
             }
@@ -88,7 +102,13 @@ fun WpsCard(state: UiState, viewModel: StationViewModel) {
                     onClick = { viewModel.setWps(enabled, appliedTo) },
                     enabled = !state.wpsLoading && wps.supported && !wps.superWifiActive,
                 ) {
-                    Text(if (state.wpsLoading) "Salvataggio..." else "Salva")
+                    Text(
+                        if (state.wpsLoading) {
+                            tr("Salvataggio...", "Saving...")
+                        } else {
+                            tr("Salva", "Save")
+                        },
+                    )
                 }
                 OutlinedButton(
                     onClick = {
@@ -96,19 +116,25 @@ fun WpsCard(state: UiState, viewModel: StationViewModel) {
                     },
                     enabled = wps.enabled && wps.supported && !wps.superWifiActive,
                 ) {
-                    Text(if (state.wpsPairing) "Annulla" else "Pair")
+                    Text(if (state.wpsPairing) tr("Annulla", "Cancel") else "Pair")
                 }
             }
             if (state.wpsPairing) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(
-                    "Premi il pulsante WPS sul dispositivo da collegare. Hai circa 2 minuti.",
+                    tr(
+                        "Premi il pulsante WPS sul dispositivo da collegare. Hai circa 2 minuti.",
+                        "Press the WPS button on the device to connect. You have about 2 minutes.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Text(
-                "WPS è comodo ma meno sicuro: tienilo spento quando non ti serve.",
+                tr(
+                    "WPS è comodo ma meno sicuro: tienilo spento quando non ti serve.",
+                    "WPS is convenient but less secure: keep it off when not needed.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -127,10 +153,13 @@ fun WifiChannelCard(state: UiState, viewModel: StationViewModel) {
     var bandwidth5 by remember(advanced) { mutableStateOf(advanced?.bandwidth5 ?: "20MHz_40MHz_80MHz_auto") }
     var confirmBand by remember { mutableStateOf<String?>(null) }
 
-    SectionCard("Wi-Fi avanzato", "Canale e banda") {
+    ExpandableSectionCard(
+        tr("Wi-Fi avanzato", "Advanced Wi-Fi"),
+        tr("Canale e banda", "Channel and width"),
+    ) {
         if (advanced == null) {
             Text(
-                "Lettura in corso.",
+                tr("Lettura in corso.", "Loading."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -142,12 +171,18 @@ fun WifiChannelCard(state: UiState, viewModel: StationViewModel) {
                 state.network?.wifi5?.channel.orEmpty()
             }
             Text(
-                "2.4 GHz attuale: canale ${current24.ifBlank { "-" }}",
+                tr(
+                    "2.4 GHz attuale: canale ${current24.ifBlank { "-" }}",
+                    "2.4 GHz current: channel ${current24.ifBlank { "-" }}",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "5 GHz attuale: canale ${current5.ifBlank { "-" }}",
+                tr(
+                    "5 GHz attuale: canale ${current5.ifBlank { "-" }}",
+                    "5 GHz current: channel ${current5.ifBlank { "-" }}",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -158,13 +193,13 @@ fun WifiChannelCard(state: UiState, viewModel: StationViewModel) {
                 color = MaterialTheme.colorScheme.primary,
             )
             ChoiceField(
-                "Canale",
+                tr("Canale", "Channel"),
                 channel24,
                 channelOptions(WifiAdvancedSettings.CHANNELS_24, channel24),
                 { channel24 = it },
             )
             ChoiceField(
-                "Banda",
+                tr("Banda", "Bandwidth"),
                 bandwidth24,
                 listOf("20MHz" to "20 MHz", "20MHz_40MHz" to "20/40 MHz"),
                 { bandwidth24 = it },
@@ -176,13 +211,13 @@ fun WifiChannelCard(state: UiState, viewModel: StationViewModel) {
                 color = MaterialTheme.colorScheme.primary,
             )
             ChoiceField(
-                "Canale",
+                tr("Canale", "Channel"),
                 channel5,
                 channelOptions(WifiAdvancedSettings.CHANNELS_5, channel5),
                 { channel5 = it },
             )
             ChoiceField(
-                "Banda",
+                tr("Banda", "Bandwidth"),
                 bandwidth5,
                 listOf(
                     "20MHz" to "20 MHz",
@@ -200,18 +235,21 @@ fun WifiChannelCard(state: UiState, viewModel: StationViewModel) {
                     modifier = Modifier.weight(1f),
                     enabled = !state.wifiAdvancedLoading,
                 ) {
-                    Text("Applica 2.4")
+                    Text(tr("Applica 2.4", "Apply 2.4"))
                 }
                 Button(
                     onClick = { confirmBand = "5" },
                     modifier = Modifier.weight(1f),
                     enabled = !state.wifiAdvancedLoading,
                 ) {
-                    Text("Applica 5")
+                    Text(tr("Applica 5", "Apply 5"))
                 }
             }
             Text(
-                "Ogni pulsante cambia solo la banda indicata: l'altra resta com'è. La potenza di trasmissione non è regolabile da questo firmware. Chi è collegato alla banda modificata si disconnette per qualche secondo.",
+                tr(
+                    "Ogni pulsante cambia solo la banda indicata: l'altra resta com'è. La potenza di trasmissione non è regolabile da questo firmware. Chi è collegato alla banda modificata si disconnette per qualche secondo.",
+                    "Each button changes only the selected band: the other one stays as it is. Transmit power cannot be changed by this firmware. Clients on the changed band disconnect for a few seconds.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -223,16 +261,30 @@ fun WifiChannelCard(state: UiState, viewModel: StationViewModel) {
         AlertDialog(
             onDismissRequest = { confirmBand = null },
             title = {
-                Text(if (is5) "Cambiare canale/banda 5 GHz?" else "Cambiare canale/banda 2.4 GHz?")
+                Text(
+                    if (is5) {
+                        tr("Cambiare canale/banda 5 GHz?", "Change 5 GHz channel/bandwidth?")
+                    } else {
+                        tr("Cambiare canale/banda 2.4 GHz?", "Change 2.4 GHz channel/bandwidth?")
+                    },
+                )
             },
             text = {
                 Text(
                     if (is5) {
-                        "I dispositivi collegati a 5 GHz si disconnettono per qualche secondo. " +
-                            "La banda 2.4 GHz non viene toccata."
+                        tr(
+                            "I dispositivi collegati a 5 GHz si disconnettono per qualche secondo. " +
+                                "La banda 2.4 GHz non viene toccata.",
+                            "Devices on 5 GHz disconnect for a few seconds. " +
+                                "The 2.4 GHz band is not touched.",
+                        )
                     } else {
-                        "I dispositivi collegati a 2.4 GHz si disconnettono per qualche secondo. " +
-                            "La banda 5 GHz non viene toccata."
+                        tr(
+                            "I dispositivi collegati a 2.4 GHz si disconnettono per qualche secondo. " +
+                                "La banda 5 GHz non viene toccata.",
+                            "Devices on 2.4 GHz disconnect for a few seconds. " +
+                                "The 5 GHz band is not touched.",
+                        )
                     },
                 )
             },
@@ -246,10 +298,10 @@ fun WifiChannelCard(state: UiState, viewModel: StationViewModel) {
                             viewModel.saveWifiChannel24(channel24, bandwidth24)
                         }
                     },
-                ) { Text("Applica") }
+                ) { Text(tr("Applica", "Apply")) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmBand = null }) { Text("Annulla") }
+                TextButton(onClick = { confirmBand = null }) { Text(tr("Annulla", "Cancel")) }
             },
         )
     }
@@ -258,7 +310,11 @@ fun WifiChannelCard(state: UiState, viewModel: StationViewModel) {
 private fun channelOptions(channels: List<String>, current: String): List<Pair<String, String>> {
     val all = (channels + current).distinct()
     return all.map { value ->
-        value to if (value == "auto") "Automatico" else "Canale $value"
+        value to if (value == "auto") {
+            AppLocale.t("Automatico", "Automatic")
+        } else {
+            AppLocale.t("Canale $value", "Channel $value")
+        }
     }
 }
 

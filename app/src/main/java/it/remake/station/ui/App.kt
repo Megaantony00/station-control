@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -24,14 +26,17 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,14 +55,20 @@ import it.remake.station.ui.screens.HomeScreen
 import it.remake.station.ui.screens.NetworkScreen
 import it.remake.station.ui.screens.SettingsScreen
 import it.remake.station.ui.screens.WifiScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private val tabs = listOf("Home", "Wi-Fi", "Rete", "Dispositivi", "Impostazioni")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StationApp(viewModel: StationViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val tabs = listOf(
+        tr("Home", "Home"),
+        tr("Wi-Fi", "Wi-Fi"),
+        tr("Rete", "Network"),
+        tr("Dispositivi", "Devices"),
+        tr("Impostazioni", "Settings"),
+    )
     val snackbar = remember { SnackbarHostState() }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
@@ -81,6 +92,17 @@ fun StationApp(viewModel: StationViewModel) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Aggiornamento silenzioso dei dispositivi ogni 2 secondi, solo con app in primo piano.
+    // refreshIfStale non mostra la barra: quella resta per il refresh manuale.
+    LaunchedEffect(lifecycleOwner) {
+        while (true) {
+            delay(2_000)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                viewModel.refreshIfStale(2_000)
+            }
+        }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -88,10 +110,50 @@ fun StationApp(viewModel: StationViewModel) {
                 title = {
                     Column {
                         Text("Station Control", fontWeight = FontWeight.Bold)
+                        val activeName = if (state.multiStation) state.activeProfile?.name else null
                         Text(
-                            text = state.settings.host,
+                            text = activeName?.let { "$it · ${state.settings.host.removePrefix("http://")}" }
+                                ?: state.settings.host,
                             style = MaterialTheme.typography.labelSmall,
                         )
+                    }
+                },
+                actions = {
+                    if (state.multiStation && state.profiles.size > 1) {
+                        var menuOpen by remember { mutableStateOf(false) }
+                        Box {
+                            TextButton(onClick = { menuOpen = true }) {
+                                Text(
+                                    state.activeProfile?.name ?: "Station",
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                Text(
+                                    " ▾",
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false },
+                            ) {
+                                state.profiles.forEach { profile ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                profile.name +
+                                                    if (profile.id == state.activeProfileId) "  ✓" else "",
+                                            )
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            viewModel.activateProfile(profile.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -171,10 +233,22 @@ fun StationApp(viewModel: StationViewModel) {
                     // al massimo 820dp e sono centrate da SectionCard (BUGFIXES UI-05).
                     val contentModifier = Modifier.fillMaxSize()
                     when (page) {
-                        0 -> HomeScreen(state, viewModel, contentModifier)
+                        0 -> HomeScreen(
+                            state = state,
+                            viewModel = viewModel,
+                            onNavigate = { target ->
+                                scope.launch { pagerState.animateScrollToPage(target) }
+                            },
+                            modifier = contentModifier,
+                        )
                         1 -> WifiScreen(state, viewModel, contentModifier)
                         2 -> NetworkScreen(state, viewModel, contentModifier)
-                        3 -> DevicesScreen(state, viewModel, contentModifier)
+                        3 -> DevicesScreen(
+                            state,
+                            viewModel,
+                            contentModifier,
+                            isVisible = pagerState.currentPage == page,
+                        )
                         else -> SettingsScreen(state, viewModel, contentModifier)
                     }
                 }

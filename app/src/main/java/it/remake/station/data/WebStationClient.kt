@@ -30,7 +30,8 @@ class WebStationClient(
     suspend fun login(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val loginPage = request("GET", "/login.html").getOrThrow()
-            csrf = extractCsrf(loginPage) ?: error("csrf non trovato")
+            csrf = extractCsrf(loginPage)
+                ?: error(AppLocale.t("csrf non trovato", "csrf not found"))
             val token = csrf!!
 
             val lang = request(
@@ -38,7 +39,7 @@ class WebStationClient(
                 "/data/user_lang.json?_=${System.currentTimeMillis()}&csrf_token=$token",
             ).getOrThrow()
             val encKey = extractValue(lang, "encryption_key")
-                ?: error("encryption_key non trovata")
+                ?: error(AppLocale.t("encryption_key non trovata", "encryption_key not found"))
             passwordSaltHex = extractValue(lang, "salt")
 
             val h1 = hmacHex("\$1\$SERCOMM\$", password)
@@ -53,11 +54,28 @@ class WebStationClient(
 
             when {
                 response.contains("\"1\"") -> Unit
-                response.contains("\"2\"") -> error("Un utente è già collegato alla Station")
-                response.contains("\"3\"") || response.contains("\"4\"") -> error("Password errata")
+                response.contains("\"2\"") -> error(
+                    AppLocale.t(
+                        "Un utente è già collegato alla Station",
+                        "A user is already connected to the Station",
+                    ),
+                )
+                response.contains("\"3\"") || response.contains("\"4\"") -> error(
+                    AppLocale.t("Password errata", "Wrong password"),
+                )
                 response.contains("\"5\"") ->
-                    error("Accesso rifiutato (5): controlla utente/password o chiudi la sessione web della Station")
-                else -> error("Login rifiutato: ${response.trim().take(40)}")
+                    error(
+                        AppLocale.t(
+                            "Accesso rifiutato (5): controlla utente/password o chiudi la sessione web della Station",
+                            "Access denied (5): check username/password or close the Station web session",
+                        ),
+                    )
+                else -> error(
+                    AppLocale.t(
+                        "Login rifiutato: ${response.trim().take(40)}",
+                        "Login rejected: ${response.trim().take(40)}",
+                    ),
+                )
             }
 
             // Il csrf cambia dopo il login: si rilegge dalla pagina principale.
@@ -69,7 +87,8 @@ class WebStationClient(
     suspend fun overview(): Result<Overview> = withContext(Dispatchers.IO) {
         runCatching {
             if (sessionId == null) login().getOrThrow()
-            val token = csrf ?: error("sessione non inizializzata")
+            val token = csrf
+                ?: error(AppLocale.t("sessione non inizializzata", "session not initialized"))
             val json = request(
                 "GET",
                 "/data/overview.json?_=${System.currentTimeMillis()}&csrf_token=$token",
@@ -91,7 +110,9 @@ class WebStationClient(
                 "/data/wifi_mac_filter.list.json?_=$stamp&csrf_token=$token",
                 lenientRead = true,
             ).getOrElse { "" }
-            if (state.isEmpty() && list.isEmpty()) error("filtro MAC non leggibile")
+            if (state.isEmpty() && list.isEmpty()) {
+                error(AppLocale.t("filtro MAC non leggibile", "MAC filter not readable"))
+            }
             MacFilterParser.parse(state, list)
         }
     }
@@ -119,7 +140,12 @@ class WebStationClient(
                 body,
             ).getOrThrow()
             if (!response.contains("\"1\"")) {
-                error("La Station ha rifiutato la modifica (risposta: ${response.trim().take(30)})")
+                error(
+                AppLocale.t(
+                    "La Station ha rifiutato la modifica (risposta: ${response.trim().take(30)})",
+                    "The Station rejected the change (response: ${response.trim().take(30)})",
+                ),
+            )
             }
         }
     }
@@ -144,7 +170,8 @@ class WebStationClient(
                 "wifiCsrf dopo login page_len=${page.length} from_page=${fromPage != null}",
             )
         }
-        val token = fromPage ?: csrf ?: error("csrf non disponibile")
+        val token = fromPage ?: csrf
+            ?: error(AppLocale.t("csrf non disponibile", "csrf not available"))
         cachedWifiCsrf = token
         return token
     }
@@ -225,7 +252,7 @@ class WebStationClient(
                 body,
             ).getOrThrow()
             if (!response.contains("1")) {
-                error("La Station ha rifiutato il band steering")
+                error(AppLocale.t("La Station ha rifiutato il band steering", "The Station rejected band steering"))
             }
         }
     }
@@ -244,7 +271,9 @@ class WebStationClient(
                     "/data/wifi_schedule.json?_=${System.currentTimeMillis()}&csrf_token=$token",
                     body,
                 ).getOrThrow()
-                if (!response.contains("1")) error("La Station ha rifiutato la programmazione")
+                if (!response.contains("1")) {
+                error(AppLocale.t("La Station ha rifiutato la programmazione", "The Station rejected the schedule"))
+            }
             }
         }
 
@@ -278,7 +307,9 @@ class WebStationClient(
                     "/data/internet_firewall.json?_=${System.currentTimeMillis()}&csrf_token=$token",
                     body,
                 ).getOrThrow()
-                if (!response.contains("1")) error("La Station ha rifiutato il firewall")
+                if (!response.contains("1")) {
+                error(AppLocale.t("La Station ha rifiutato il firewall", "The Station rejected the firewall"))
+            }
             }
         }
 
@@ -291,7 +322,9 @@ class WebStationClient(
                 "/data/internet_upnp.json?_=${System.currentTimeMillis()}&csrf_token=$token",
                 "upnp=${if (enabled) "1" else "0"}",
             ).getOrThrow()
-            if (!response.contains("1")) error("La Station ha rifiutato l'UPnP")
+            if (!response.contains("1")) {
+                error(AppLocale.t("La Station ha rifiutato l'UPnP", "The Station rejected UPnP"))
+            }
         }
     }
 
@@ -305,7 +338,8 @@ class WebStationClient(
             page = request("GET", "/settings.html", refererPath = "/settings.html").getOrElse { "" }
             token = extractCsrf(page)
         }
-        return token ?: csrf ?: error("csrf settings non disponibile")
+        return token ?: csrf
+            ?: error(AppLocale.t("csrf settings non disponibile", "settings csrf not available"))
     }
 
     suspend fun lanSettings(): Result<LanSettings> = withContext(Dispatchers.IO) {
@@ -318,7 +352,9 @@ class WebStationClient(
                 refererPath = "/settings.html",
             ).getOrThrow()
             val map = flattenStationJson(raw)
-            if (map.isEmpty()) error("Impostazioni LAN non leggibili")
+            if (map.isEmpty()) {
+                error(AppLocale.t("Impostazioni LAN non leggibili", "LAN settings not readable"))
+            }
             LanSettings(
                 dhcpEnabled = map["LanDHCP"] == "1",
                 guestDhcpEnabled = map["LanDHCP_guest"] == "1",
@@ -338,7 +374,9 @@ class WebStationClient(
                     refererPath = "/settings.html",
                 ).getOrThrow()
                 val map = flattenStationJson(raw)
-                if (map.isEmpty()) error("Impostazioni LAN non leggibili")
+                if (map.isEmpty()) {
+                error(AppLocale.t("Impostazioni LAN non leggibili", "LAN settings not readable"))
+            }
                 val fields = map.toMutableMap()
                 fields["LanDHCP"] = if (mainEnabled) "1" else "0"
                 if (map.containsKey("LanDHCP_guest")) {
@@ -356,7 +394,7 @@ class WebStationClient(
                 if (check.dhcpEnabled != mainEnabled ||
                     (map.containsKey("LanDHCP_guest") && check.guestDhcpEnabled != guestEnabled)
                 ) {
-                    error("La Station non ha applicato il DHCP")
+                    error(AppLocale.t("La Station non ha applicato il DHCP", "The Station did not apply DHCP"))
                 }
             }
         }
@@ -373,7 +411,9 @@ class WebStationClient(
                 refererPath = "/settings.html",
             ).getOrThrow()
             val map = flattenStationJson(raw)
-            if (map.isEmpty()) error("Impostazioni energia non leggibili")
+            if (map.isEmpty()) {
+                error(AppLocale.t("Impostazioni energia non leggibili", "Power settings not readable"))
+            }
             EnergySettings(
                 // 0 = risparmio energetico LED attivo (LED fissi spenti), 1 = LED normali.
                 ledSavingEnabled = map["led_status"] == "0",
@@ -400,7 +440,9 @@ class WebStationClient(
                 refererPath = "/settings.html",
             ).getOrThrow()
             val map = flattenStationJson(raw)
-            if (map.isEmpty()) error("Impostazioni energia non leggibili")
+            if (map.isEmpty()) {
+                error(AppLocale.t("Impostazioni energia non leggibili", "Power settings not readable"))
+            }
             val fields = listOf(
                 "usb_port" to (map["usb_port"] ?: "0"),
                 "led_status" to if (enabled) "0" else "1",
@@ -418,7 +460,7 @@ class WebStationClient(
             expectOk(response, "LED non modificato")
             val check = energySettings().getOrThrow()
             if (check.ledSavingEnabled != enabled) {
-                error("La Station non ha applicato il LED status")
+                error(AppLocale.t("La Station non ha applicato il LED status", "The Station did not apply LED status"))
             }
         }
     }
@@ -457,7 +499,9 @@ class WebStationClient(
                     "/data/internet_port_mappin.json?_=${System.currentTimeMillis()}&csrf_token=$token",
                     body,
                 ).getOrThrow()
-                if (!response.contains("1")) error("La Station ha rifiutato la regola")
+                if (!response.contains("1")) {
+                error(AppLocale.t("La Station ha rifiutato la regola", "The Station rejected the rule"))
+            }
             }
         }
 
@@ -502,7 +546,7 @@ class WebStationClient(
                 "GET",
                 "/data/wifi_general.json?_=${System.currentTimeMillis()}&csrf_token=$token",
             ).getOrThrow()
-            val salt = passwordSaltHex ?: error("salt assente")
+            val salt = passwordSaltHex ?: error(AppLocale.t("salt assente", "missing salt"))
             WifiGeneralParser.parse(Sjcl.decrypt(raw, salt, password))
         }
     }
@@ -546,7 +590,7 @@ class WebStationClient(
             }
             val encrypted = Sjcl.encrypt(
                 plainText = body,
-                passwordSaltHex = passwordSaltHex ?: error("salt assente"),
+                passwordSaltHex = passwordSaltHex ?: error(AppLocale.t("salt assente", "missing salt")),
                 password = password,
             )
             android.util.Log.d("StationWifi", "POST body=${body.length} enc=${encrypted.length}")
@@ -590,7 +634,7 @@ class WebStationClient(
                 check.b5.ssid == model.b5.ssid &&
                 check.guest.ssid == model.guest.ssid
             if (!unchanged) {
-                error("La Station non ha applicato le modifiche")
+                error(AppLocale.t("La Station non ha applicato le modifiche", "The Station did not apply the changes"))
             }
         }
     }
@@ -616,7 +660,12 @@ class WebStationClient(
         // senza corpo (HTTP 200 vuoto). In quel caso la verifica è la rilettura.
         if (trimmed.isEmpty()) return
         if (!trimmed.contains("1")) {
-            error("$message (risposta: $trimmed)".take(80))
+            error(
+                AppLocale.t(
+                    "$message (risposta: $trimmed)",
+                    "$message (response: $trimmed)",
+                ).take(80),
+            )
         }
     }
 
@@ -654,7 +703,10 @@ class WebStationClient(
                 "/data/statussupporteventlog.json",
                 listOf("delete_all_log" to "1"),
             )
-            expectOk(response, "La Station non ha cancellato il log")
+            expectOk(
+                response,
+                AppLocale.t("La Station non ha cancellato il log", "The Station did not delete the log"),
+            )
         }
     }
 
@@ -770,7 +822,12 @@ class WebStationClient(
                 !check.auto
             }
             if (!applied) {
-                error("La Station non ha applicato i DNS (possibile Secure Net attivo)")
+                error(
+                    AppLocale.t(
+                        "La Station non ha applicato i DNS (possibile Secure Net attivo)",
+                        "The Station did not apply DNS (Secure Net may be active)",
+                    ),
+                )
             }
         }
     }
@@ -786,7 +843,7 @@ class WebStationClient(
                 "GET",
                 "/data/internet_dyndns.json?_=${System.currentTimeMillis()}&csrf_token=$token",
             ).getOrThrow()
-            val salt = passwordSaltHex ?: error("salt assente")
+            val salt = passwordSaltHex ?: error(AppLocale.t("salt assente", "missing salt"))
             DynDnsSettings.parse(Sjcl.decrypt(unwrapEnvelope(raw), salt, password))
         }
     }
@@ -813,7 +870,7 @@ class WebStationClient(
             )
             val encrypted = Sjcl.encrypt(
                 plainText = plain,
-                passwordSaltHex = passwordSaltHex ?: error("salt assente"),
+                passwordSaltHex = passwordSaltHex ?: error(AppLocale.t("salt assente", "missing salt")),
                 password = password,
             )
             val response = request(
@@ -842,8 +899,12 @@ class WebStationClient(
                 check.account == account
             if (!applied) {
                 error(
-                    "La Station non ha applicato il DynDNS" +
-                        if (response.isNotBlank()) " (risposta: ${response.trim().take(30)})" else "",
+                    AppLocale.t(
+                        "La Station non ha applicato il DynDNS" +
+                            if (response.isNotBlank()) " (risposta: ${response.trim().take(30)})" else "",
+                        "The Station did not apply DynDNS" +
+                            if (response.isNotBlank()) " (response: ${response.trim().take(30)})" else "",
+                    ),
                 )
             }
         }
@@ -924,7 +985,10 @@ class WebStationClient(
                 }
             }
             val response = postForm("/data/internet_firewall.json", fields)
-            expectOk(response, "Protezione DoS non modificata")
+            expectOk(
+                response,
+                AppLocale.t("Protezione DoS non modificata", "DoS protection not changed"),
+            )
         }
     }
 
@@ -997,7 +1061,10 @@ class WebStationClient(
                 listOf("channelSelect" to channel, "bandwidth" to bandwidth)
             }
             val response = postForm("/data/wifi_settings.json", fields)
-            expectOk(response, "Canale Wi-Fi non modificato")
+            expectOk(
+                response,
+                AppLocale.t("Canale Wi-Fi non modificato", "Wi-Fi channel not changed"),
+            )
 
             // Alcuni firmware accettano la POST ma non cambiano il canale.
             if (channel != "auto") {
@@ -1015,7 +1082,12 @@ class WebStationClient(
                     kotlinx.coroutines.delay(1_000)
                 }
                 if (current.trim() != channel.trim()) {
-                    error("La Station non ha applicato il canale $channel (firmware/provider)")
+                    error(
+                        AppLocale.t(
+                            "La Station non ha applicato il canale $channel (firmware/provider)",
+                            "The Station did not apply channel $channel (firmware/provider)",
+                        ),
+                    )
                 }
             }
         }
@@ -1063,7 +1135,12 @@ class WebStationClient(
                     after = portTriggers().getOrThrow()
                 }
                 if (!sameTriggers(after, triggers)) {
-                    error("La Station non ha salvato il port triggering")
+                    error(
+                    AppLocale.t(
+                        "La Station non ha salvato il port triggering",
+                        "The Station did not save port triggering",
+                    ),
+                )
                 }
             }
         }
@@ -1082,7 +1159,7 @@ class WebStationClient(
                 "GET",
                 "/data/wifi_general.json?_=${System.currentTimeMillis()}&csrf_token=$token",
             ).getOrThrow()
-            val salt = passwordSaltHex ?: error("salt assente")
+            val salt = passwordSaltHex ?: error(AppLocale.t("salt assente", "missing salt"))
             val plain = Sjcl.decrypt(raw, salt, password)
             android.util.Log.d(
                 "StationSjcl",
@@ -1178,7 +1255,7 @@ class WebStationClient(
                 code in 200..299 -> payload
                 // Alcune POST della Station chiudono la connessione senza status line né corpo.
                 code == 0 && head.isBlank() && payload.isBlank() -> ""
-                else -> error("HTTP $code su $path")
+                else -> error(AppLocale.t("HTTP $code su $path", "HTTP $code on $path"))
             }
         }
     }
@@ -1238,9 +1315,16 @@ internal object OverviewParser {
             }
         }
 
-        val parsed = values["wifi_user"].orEmpty()
+        val parsedWifi = values["wifi_user"].orEmpty()
             .split(';')
             .mapNotNull { entry -> entry.takeIf { it.contains('|') }?.let { parseDevice(it) } }
+        val parsedWired = values["ethernet"].orEmpty()
+            .split(';')
+            .mapNotNull { entry -> entry.takeIf { it.contains('|') }?.let { parseEthernet(it) } }
+            // Le voci Ethernet senza nome sono spesso client Wi-Fi dell'altra Station
+            // visti attraverso l'uplink: non sono dispositivi di questa Station.
+            .filterNot { it.name.isNullOrBlank() }
+        val parsed = parsedWifi + parsedWired
 
         // La Station elenca lo stesso dispositivo una volta per banda: una voce "on"
         // sulla 5 GHz e una "off" sulla 2.4, spesso con MAC diversi (MAC casuale per
@@ -1269,6 +1353,11 @@ internal object OverviewParser {
                     listOf(online.first())
                 }
             }
+            // Le voci Ethernet senza nome sono spesso client Wi-Fi dell'altra Station
+            // visti attraverso l'uplink: non sono dispositivi di questa Station.
+            .filterNot {
+                it.connection == DeviceConnection.ETHERNET && it.name.isNullOrBlank()
+            }
             .sortedByDescending { it.online }
 
         return Overview(
@@ -1283,14 +1372,49 @@ internal object OverviewParser {
         )
     }
 
-    /** Unisce le voci dello stesso MAC: online se almeno una banda lo è. */
+    /** Unisce le voci dello stesso MAC/IP: online se almeno una connessione lo è. */
     private fun merge(group: List<HomeDevice>): HomeDevice {
-        val online = group.filter { it.online }
-        val primary = online.firstOrNull() ?: group.first()
-        val bands = group.mapNotNull { it.band }.distinct()
+        // Stesso MAC in Wi-Fi ed Ethernet = stessa scheda vista due volte (es. ARP),
+        // non una doppia connessione: in quel caso vale solo la voce Wi-Fi.
+        val distinctMacs = group.mapNotNull { normalizeMac(it.mac) }.distinct()
+        val dualInterface = distinctMacs.size > 1
+        val effective = if (!dualInterface && group.any { it.connection == DeviceConnection.WIFI }) {
+            group.filter { it.connection == DeviceConnection.WIFI }
+        } else {
+            group
+        }
+
+        val online = effective.filter { it.online }
+        val onlineWifi = online.filter { it.connection == DeviceConnection.WIFI }
+        val onlineEthernet = online.filter { it.connection == DeviceConnection.ETHERNET }
+        val primary = online.firstOrNull { !it.name.isNullOrBlank() }
+            ?: online.firstOrNull()
+            ?: effective.first()
+        val allBands = effective.mapNotNull { it.band }.distinct()
+        val onlineWifiBands = onlineWifi.mapNotNull { it.band }.distinct()
+        val connection = when {
+            // Due interfacce reali (MAC diversi): se il cavo è attivo vince Ethernet;
+            // se è attivo anche il Wi-Fi si mostra "Ethernet + Wi-Fi <banda>".
+            dualInterface && onlineEthernet.isNotEmpty() -> DeviceConnection.ETHERNET
+            onlineWifi.isNotEmpty() -> DeviceConnection.WIFI
+            onlineEthernet.isNotEmpty() -> DeviceConnection.ETHERNET
+            // Tutte offline: resta l'ultima connessione conosciuta.
+            effective.any { it.connection == DeviceConnection.WIFI } -> DeviceConnection.WIFI
+            effective.any { it.connection == DeviceConnection.ETHERNET } -> DeviceConnection.ETHERNET
+            else -> DeviceConnection.UNKNOWN
+        }
+        val band = when {
+            connection == DeviceConnection.ETHERNET && onlineWifi.isNotEmpty() ->
+                onlineWifiBands.joinToString(" + ").ifBlank { null }
+            connection == DeviceConnection.ETHERNET -> null
+            connection == DeviceConnection.WIFI && onlineWifi.isNotEmpty() ->
+                onlineWifiBands.joinToString(" + ").ifBlank { null }
+            else -> allBands.joinToString(" + ").ifBlank { null }
+        }
         return primary.copy(
             online = online.isNotEmpty(),
-            band = if (online.isNotEmpty()) primary.band else bands.joinToString(" + "),
+            band = band,
+            connection = connection,
         )
     }
 
@@ -1302,11 +1426,28 @@ internal object OverviewParser {
         return HomeDevice(
             online = parts[0].equals("on", true),
             kind = parts[1].trim().ifBlank { null },
-            name = name.replace(Regex("\\s*\\([^)]+\\)$"), "").ifBlank { null },
+            name = cleanDeviceName(name.replace(Regex("\\s*\\([^)]+\\)$"), "")),
             mac = parts[3].trim().ifBlank { null },
             ip = parts[4].trim().ifBlank { null },
             ipv6 = parts.getOrNull(5)?.trim()?.ifBlank { null },
             band = band,
+            connection = DeviceConnection.WIFI,
+        )
+    }
+
+    /** Formato ethernet: `tipo|nome|mac|ip|ipv6` (senza stato on/off). */
+    private fun parseEthernet(entry: String): HomeDevice? {
+        val parts = entry.split('|')
+        if (parts.size < 4) return null
+        return HomeDevice(
+            online = true,
+            kind = parts[0].trim().ifBlank { null },
+            name = cleanDeviceName(parts[1]),
+            mac = parts[2].trim().ifBlank { null },
+            ip = parts[3].trim().ifBlank { null },
+            ipv6 = parts.getOrNull(4)?.trim()?.ifBlank { null },
+            band = null,
+            connection = DeviceConnection.ETHERNET,
         )
     }
 }

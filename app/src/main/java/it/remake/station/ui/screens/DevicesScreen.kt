@@ -27,6 +27,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,14 +53,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import it.remake.station.data.AppLocale
 import it.remake.station.data.DEVICE_TYPES
 import it.remake.station.data.HomeDevice
+import it.remake.station.data.StationDevice
+import it.remake.station.data.connectionLabel
 import it.remake.station.data.normalizeKind
 import it.remake.station.data.typeEmoji
 import it.remake.station.data.typeLabel
 import it.remake.station.ui.StatusDot
 import it.remake.station.ui.StationViewModel
 import it.remake.station.ui.UiState
+import it.remake.station.ui.tr
+import kotlinx.coroutines.delay
 
 /** Chiave stabile del dispositivo: MAC se c'è, altrimenti IP. */
 private fun keyOf(device: HomeDevice): String? =
@@ -67,7 +75,12 @@ private fun keyOf(device: HomeDevice): String? =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DevicesScreen(state: UiState, viewModel: StationViewModel, modifier: Modifier = Modifier) {
+fun DevicesScreen(
+    state: UiState,
+    viewModel: StationViewModel,
+    modifier: Modifier = Modifier,
+    isVisible: Boolean = true,
+) {
     val overview = state.snapshot?.overview
     if (overview == null) {
         OfflineBlock(
@@ -79,30 +92,57 @@ fun DevicesScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
         return
     }
     var query by remember { mutableStateOf("") }
+    var lanView by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var selected by remember { mutableStateOf<HomeDevice?>(null) }
+    var selected by remember { mutableStateOf<StationDevice?>(null) }
 
     fun displayName(device: HomeDevice): String =
-        keyOf(device)?.let { state.aliases[it] } ?: device.name ?: "Dispositivo sconosciuto"
+        keyOf(device)?.let { state.aliases[it] } ?: device.name
+            ?: AppLocale.t("Dispositivo sconosciuto", "Unknown device")
 
     fun displayKind(device: HomeDevice): String? =
         keyOf(device)?.let { state.kinds[it] } ?: device.kind
 
-    val devices = overview.devices
-        .filter {
+    val stationDevices = if (lanView) {
+        state.lanDevices
+    } else {
+        overview.devices.map { StationDevice(state.activeProfile?.name ?: "", it) }
+    }
+    val entries = stationDevices
+        .filter { entry ->
+            val device = entry.device
             query.isBlank() ||
-                displayName(it).contains(query, true) ||
-                it.ip?.contains(query) == true ||
-                it.mac?.contains(query, true) == true
+                displayName(device).contains(query, true) ||
+                device.ip?.contains(query) == true ||
+                device.mac?.contains(query, true) == true ||
+                (lanView && entry.station.contains(query, true))
         }
-        .sortedWith(compareByDescending<HomeDevice> { it.online }.thenBy { displayName(it).lowercase() })
+        .sortedWith(
+            compareByDescending<StationDevice> { it.device.online }
+                .thenBy { displayName(it.device).lowercase() },
+        )
+
+    // Polling lento (60 s) solo con "Tutta la LAN" visibile e app in primo piano.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lanView, isVisible, lifecycleOwner) {
+        if (!lanView || !isVisible) return@LaunchedEffect
+        while (true) {
+            delay(60_000)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                viewModel.refreshOtherStations()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) { viewModel.refreshMacFilter() }
 
     PullToRefreshBox(
         isRefreshing = state.showProgress,
-        onRefresh = { viewModel.refresh(manual = true) },
+        onRefresh = {
+            viewModel.refresh(manual = true)
+            if (lanView) viewModel.refreshOtherStations(force = true)
+        },
         modifier = modifier.fillMaxSize(),
     ) {
         Column(
@@ -118,25 +158,66 @@ fun DevicesScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("Cerca per nome, IP o MAC") },
+                label = { Text(tr("Cerca per nome, IP o MAC", "Search by name, IP or MAC")) },
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 singleLine = true,
             )
+            if (state.multiStation && state.profiles.size > 1) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = !lanView,
+                        onClick = { lanView = false },
+                        label = { Text(tr("Questa Station", "This Station")) },
+                    )
+                    FilterChip(
+                        selected = lanView,
+                        onClick = {
+                            lanView = true
+                            viewModel.refreshOtherStations(force = true)
+                        },
+                        label = { Text(tr("Tutta la LAN", "Whole LAN")) },
+                    )
+                }
+            }
             Text(
-                "${overview.onlineDevices} online su ${overview.deviceCount} (${devices.size} in elenco)",
+                tr(
+                    "${entries.count { it.device.online }} online su ${entries.size}",
+                    "${entries.count { it.device.online }} online of ${entries.size}",
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
+            if (lanView && state.lanDevices.isEmpty()) {
+                Text(
+                    tr(
+                        "Nessun dato dalle altre Station: riprova tra poco",
+                        "No data from the other Stations: try again shortly",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
             LazyColumn {
-                items(devices, key = { keyOf(it) ?: it.name ?: it.toString() }) { device ->
+                items(
+                    entries,
+                    key = { entry ->
+                        keyOf(entry.device) ?: entry.device.name ?: entry.station
+                    },
+                ) { entry ->
+                    val device = entry.device
                     DeviceRow(
                         name = displayName(device),
                         kind = displayKind(device),
                         device = device,
+                        station = entry.station.takeIf { lanView },
                         blocked = state.blockedMacs.contains(device.mac?.uppercase()),
-                        onClick = { selected = device },
-                        onLongClick = { selected = device },
+                        onClick = { selected = entry },
+                        onLongClick = { selected = entry },
                     )
                     HorizontalDivider()
                 }
@@ -144,7 +225,8 @@ fun DevicesScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
         }
     }
 
-    selected?.let { device ->
+    selected?.let { entry ->
+        val device = entry.device
         DeviceSheet(
             device = device,
             name = displayName(device),
@@ -218,11 +300,16 @@ private fun DeviceSheet(
                     )
                 }
 
+                val connection = connectionLabel(device.band, device.connection)
+                val connectionTitle = tr("Connessione", "Connection")
+                val typeLabelText = tr("Tipo", "Type")
                 CopyLine("IP", device.ip) { copy("IP", device.ip) }
                 CopyLine("MAC", device.mac) { copy("MAC", device.mac) }
                 CopyLine("IPv6", device.ipv6) { copy("IPv6", device.ipv6) }
-                CopyLine("Banda", device.band) { copy("Banda", device.band) }
-                CopyLine("Tipo", typeLabel(currentKind)) { copy("Tipo", typeLabel(currentKind)) }
+                CopyLine(connectionTitle, connection) { copy(connectionTitle, connection) }
+                CopyLine(typeLabelText, typeLabel(currentKind)) {
+                    copy(typeLabelText, typeLabel(currentKind))
+                }
 
                 Text(
                     if (device.online) "online" else "offline",
@@ -231,14 +318,14 @@ private fun DeviceSheet(
                 )
                 if (blocked) {
                     Text(
-                        "Bloccato dal filtro MAC",
+                        tr("Bloccato dal filtro MAC", "Blocked by MAC filter"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
                 copied?.let {
                     Text(
-                        "$it copiato",
+                        tr("$it copiato", "$it copied"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -249,8 +336,8 @@ private fun DeviceSheet(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    label = { Text("Nome personalizzato") },
-                    placeholder = { Text(device.name ?: "nome della Station") },
+                    label = { Text(tr("Nome personalizzato", "Custom name")) },
+                    placeholder = { Text(device.name ?: tr("nome della Station", "Station name")) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodySmall,
@@ -259,16 +346,23 @@ private fun DeviceSheet(
                     onClick = { draft = "" },
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier.height(28.dp),
-                ) { Text("Ripristina nome della Station", fontSize = 12.sp) }
+                ) { Text(tr("Ripristina nome della Station", "Restore Station name"), fontSize = 12.sp) }
 
-                Text("Tipo di dispositivo", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    tr("Tipo di dispositivo", "Device type"),
+                    style = MaterialTheme.typography.labelSmall,
+                )
                 Box {
                     var kindMenu by remember { mutableStateOf(false) }
                     OutlinedButton(
                         onClick = { kindMenu = true },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("${typeEmoji(currentKind)}  ${typeLabel(currentKind) ?: "non specificato"}")
+                        Text(
+                            "${typeEmoji(currentKind)}  ${
+                                typeLabel(currentKind) ?: tr("non specificato", "not specified")
+                            }",
+                        )
                     }
                     DropdownMenu(
                         expanded = kindMenu,
@@ -276,7 +370,7 @@ private fun DeviceSheet(
                     ) {
                         DEVICE_TYPES.forEach { option ->
                             DropdownMenuItem(
-                                text = { Text("${option.emoji}  ${option.label}") },
+                                text = { Text("${option.emoji}  ${typeLabel(option.id) ?: option.label}") },
                                 onClick = {
                                     currentKind = option.id
                                     onKind(option.id)
@@ -297,7 +391,7 @@ private fun DeviceSheet(
                             contentColor = androidx.compose.ui.graphics.Color.White,
                         ),
                     ) {
-                        Text(if (blocked) "Sblocca" else "Blocca")
+                        Text(if (blocked) tr("Sblocca", "Unblock") else tr("Blocca", "Block"))
                     }
                     Spacer(Modifier.weight(1f))
                     TextButton(
@@ -305,7 +399,7 @@ private fun DeviceSheet(
                             onRename(draft)
                             onClose()
                         },
-                    ) { Text("Salva") }
+                    ) { Text(tr("Salva", "Save")) }
                 }
             }
         }
@@ -327,7 +421,7 @@ private fun CopyLine(label: String, value: String?, onCopy: () -> Unit) {
                 onClick = onCopy,
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 modifier = Modifier.height(28.dp),
-            ) { Text("Copia", fontSize = 12.sp) }
+            ) { Text(tr("Copia", "Copy"), fontSize = 12.sp) }
         }
     }
 }
@@ -338,6 +432,7 @@ private fun DeviceRow(
     name: String,
     kind: String?,
     device: HomeDevice,
+    station: String? = null,
     blocked: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -363,14 +458,20 @@ private fun DeviceRow(
                 fontWeight = FontWeight.Medium,
             )
             Text(
-                listOfNotNull(device.ip, device.band, typeLabel(kind)).joinToString(" · "),
+                listOfNotNull(
+                    device.ip,
+                    connectionLabel(device.band, device.connection),
+                    typeLabel(kind),
+                    device.mac?.takeIf { device.name.isNullOrBlank() },
+                    station?.takeIf { it.isNotBlank() },
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (blocked) {
             Text(
-                "bloccato",
+                tr("bloccato", "blocked"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error,
             )

@@ -2,6 +2,7 @@ package it.remake.station.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -191,6 +192,100 @@ class ParsersTest {
         )
         assertEquals("auto", advanced.channel24)
         assertEquals("36", advanced.channel5)
+    }
+
+    @Test
+    fun overviewParsesWifiAndWiredDevices() {
+        val json = """
+            [
+              {"dev_connection":"2"},
+              {"wifi_user":"on|smartphone|Phone (5GHz)|AA:BB:CC:DD:EE:01|192.168.1.2|"},
+              {"ethernet":"computer|PC|AA:BB:CC:DD:EE:02|192.168.1.3|"}
+            ]
+        """.trimIndent()
+
+        val overview = OverviewParser.parse(json)
+
+        assertEquals(2, overview.devices.size)
+        val wifi = overview.devices.first { it.connection == DeviceConnection.WIFI }
+        val wired = overview.devices.first { it.connection == DeviceConnection.ETHERNET }
+        assertEquals("Phone", wifi.name)
+        assertEquals("5GHz", wifi.band)
+        assertEquals("PC", wired.name)
+        assertEquals("192.168.1.3", wired.ip)
+    }
+
+    @Test
+    fun unnamedEthernetEntriesAreHidden() {
+        val json = """
+            [
+              {"wifi_user":"on|smartphone|Phone (5GHz)|AA:BB:CC:DD:EE:01|192.168.1.2|"},
+              {"ethernet":"computer|04:d4:c4:de:c1:9d|04:d4:c4:de:c1:9d|192.168.1.20|;smartphone|AA:BB:CC:DD:EE:01|AA:BB:CC:DD:EE:01|192.168.1.2|"}
+            ]
+        """.trimIndent()
+
+        val overview = OverviewParser.parse(json)
+
+        // La voce Ethernet senza nome (PC visto via uplink) non è un dispositivo di questa Station.
+        assertNull(overview.devices.firstOrNull { it.ip == "192.168.1.20" })
+
+        val phone = overview.devices.first { it.ip == "192.168.1.2" }
+        assertEquals("Phone", phone.name)
+        assertEquals(DeviceConnection.WIFI, phone.connection)
+    }
+
+    @Test
+    fun bothOnlineEthernetWinsWithWifiBand() {
+        val json = """
+            [
+              {"wifi_user":"on|smartphone|Phone (5GHz)|AA:BB:CC:DD:EE:01|192.168.1.2|"},
+              {"ethernet":"computer|Phone-Ethernet|AA:BB:CC:DD:EE:02|192.168.1.2|"}
+            ]
+        """.trimIndent()
+
+        val overview = OverviewParser.parse(json)
+
+        val phone = overview.devices.first { it.ip == "192.168.1.2" }
+        assertEquals("Phone", phone.name)
+        assertEquals(DeviceConnection.ETHERNET, phone.connection)
+        assertEquals("5GHz", phone.band)
+        assertTrue(phone.online)
+        assertEquals("Ethernet + Wi-Fi 5 GHz", connectionLabel(phone.band, phone.connection))
+    }
+
+    @Test
+    fun sameMacWifiAndEthernetIsOneInterface() {
+        val json = """
+            [
+              {"wifi_user":"on|smartphone|Phone (5GHz)|AA:BB:CC:DD:EE:01|192.168.1.2|"},
+              {"ethernet":"computer|Phone-Ethernet|AA:BB:CC:DD:EE:01|192.168.1.2|"}
+            ]
+        """.trimIndent()
+
+        val overview = OverviewParser.parse(json)
+
+        val phone = overview.devices.first { it.ip == "192.168.1.2" }
+        assertEquals(DeviceConnection.WIFI, phone.connection)
+        assertEquals("5GHz", phone.band)
+        assertEquals("Wi-Fi 5 GHz", connectionLabel(phone.band, phone.connection))
+    }
+
+    @Test
+    fun offlineWifiWithOnlineEthernetUsesEthernetWithoutBand() {
+        val json = """
+            [
+              {"wifi_user":"off|smartphone|Phone (5GHz)|AA:BB:CC:DD:EE:01|192.168.1.2|"},
+              {"ethernet":"computer|PC|AA:BB:CC:DD:EE:02|192.168.1.2|"}
+            ]
+        """.trimIndent()
+
+        val overview = OverviewParser.parse(json)
+
+        val phone = overview.devices.first { it.ip == "192.168.1.2" }
+        assertEquals("PC", phone.name)
+        assertEquals(DeviceConnection.ETHERNET, phone.connection)
+        assertNull(phone.band)
+        assertTrue(phone.online)
     }
 
     @Test

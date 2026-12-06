@@ -1,5 +1,7 @@
 package it.remake.station.data
 
+enum class DeviceConnection { WIFI, ETHERNET, UNKNOWN }
+
 /** Un dispositivo visto dalla Station nella pagina `overview`. */
 data class HomeDevice(
     val online: Boolean,
@@ -9,6 +11,13 @@ data class HomeDevice(
     val ip: String?,
     val ipv6: String?,
     val band: String?,
+    val connection: DeviceConnection = DeviceConnection.UNKNOWN,
+)
+
+/** Un dispositivo visto da una delle Station configurate. */
+data class StationDevice(
+    val station: String,
+    val device: HomeDevice,
 )
 
 /** Stato letto da `/data/overview.json`. */

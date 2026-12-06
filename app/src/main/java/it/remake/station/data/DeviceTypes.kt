@@ -1,18 +1,23 @@
 package it.remake.station.data
 
-/** Tipo di dispositivo mostrato nell'elenco: id stabile, etichetta italiana, icona. */
-data class DeviceType(val id: String, val label: String, val emoji: String)
+/** Tipo di dispositivo mostrato nell'elenco: id stabile, etichette, icona. */
+data class DeviceType(
+    val id: String,
+    val label: String,
+    val labelEn: String,
+    val emoji: String,
+)
 
 val DEVICE_TYPES = listOf(
-    DeviceType("smartphone", "Smartphone", "📱"),
-    DeviceType("tablet", "Tablet", "📲"),
-    DeviceType("computer", "Computer", "💻"),
-    DeviceType("tv", "TV", "📺"),
-    DeviceType("console", "Console", "🎮"),
-    DeviceType("speaker", "Altoparlante", "🔊"),
-    DeviceType("iot", "Dispositivo IoT", "🔌"),
-    DeviceType("printer", "Stampante", "🖨️"),
-    DeviceType("other", "Altro", "❓"),
+    DeviceType("smartphone", "Smartphone", "Smartphone", "📱"),
+    DeviceType("tablet", "Tablet", "Tablet", "📲"),
+    DeviceType("computer", "Computer", "Computer", "💻"),
+    DeviceType("tv", "TV", "TV", "📺"),
+    DeviceType("console", "Console", "Console", "🎮"),
+    DeviceType("speaker", "Altoparlante", "Speaker", "🔊"),
+    DeviceType("iot", "Dispositivo IoT", "IoT device", "🔌"),
+    DeviceType("printer", "Stampante", "Printer", "🖨️"),
+    DeviceType("other", "Altro", "Other", "❓"),
 )
 
 /** Traduce i nomi del firmware e i valori salvati dalle versioni vecchie in id. */
@@ -39,12 +44,43 @@ fun typeById(id: String?): DeviceType? = DEVICE_TYPES.firstOrNull { it.id == id 
 /** Etichetta da mostrare per un tipo (o per il valore grezzo del firmware). */
 fun typeLabel(raw: String?): String? {
     val id = normalizeKind(raw) ?: return null
-    return typeById(id)?.label ?: raw?.trim()?.replaceFirstChar { it.uppercase() }
+    val type = typeById(id)
+    return if (type != null) {
+        AppLocale.t(type.label, type.labelEn)
+    } else {
+        raw?.trim()?.replaceFirstChar { it.uppercase() }
+    }
 }
 
 /** Icona da mostrare accanto al nome. */
 fun typeEmoji(raw: String?): String {
     val id = normalizeKind(raw) ?: return "•"
     return typeById(id)?.emoji ?: "❓"
+}
+
+/** Etichetta della connessione: Ethernet (con eventuale Wi-Fi) oppure Wi-Fi con la banda. */
+fun connectionLabel(band: String?, connection: DeviceConnection): String? {
+    val cleanBand = band?.trim()
+        ?.replace("GHz", " GHz")
+        ?.replace(Regex("\\s+"), " ")
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
+    return when (connection) {
+        DeviceConnection.ETHERNET -> {
+            if (cleanBand == null) {
+                AppLocale.t("Ethernet", "Ethernet")
+            } else {
+                AppLocale.t("Ethernet + Wi-Fi $cleanBand", "Ethernet + Wi-Fi $cleanBand")
+            }
+        }
+        DeviceConnection.WIFI -> {
+            if (cleanBand == null) {
+                AppLocale.t("Wi-Fi", "Wi-Fi")
+            } else {
+                AppLocale.t("Wi-Fi $cleanBand", "Wi-Fi $cleanBand")
+            }
+        }
+        DeviceConnection.UNKNOWN -> null
+    }
 }
 

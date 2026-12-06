@@ -1,6 +1,49 @@
 {
-  "versionCode": 59,
-  "versionName": "1.9.6",
-  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.9.6/StationApp-1.9.6-release.apk",
-  "notes": "Corretto il valore reale del risparmio energetico LED: led_status=0 è il risparmio attivo; l'app ora mostra 'Risparmio energetico LED' e il toggle corrispondente. Descrizione abbreviata; rimosso il riferimento al biometrico dal README."
+  "versionCode": 60,
+  "versionName": "1.10.0",
+  "apk": "https://github.com/Megaantony00/station-control/releases/download/v1.10.0/StationApp-1.10.0-release.apk",
+  "sha256": "95e42fd4ca38c91b22ed4189446de6e86d681aaa77db6411660a27f2f0212689",
+  "notes": "Home ridisegnata con cruscotto, azioni rapide e anteprima dispositivi; sezioni avanzate a tendina; animazione flip tra 2.4 e 5 GHz; dispositivi con indicazione Wi-Fi/Ethernet, aggiornamento automatico, lista per Station o tutta la LAN (aggiornamento lento 60s) e nomi completati; doppia connessione Ethernet + Wi-Fi con la banda; profili opzionali per due Station con scelta automatica all'avvio e URL personalizzati; blocco biometrico disattivabile anche nella release; interfaccia italiana e inglese; backup completo cifrato; aggiornamenti con note cumulative e verifica SHA-256.",
+  "releases": [
+    {
+      "versionCode": 60,
+      "versionName": "1.10.0",
+      "notes": "Home ridisegnata con cruscotto, azioni rapide e anteprima dispositivi; sezioni avanzate a tendina; animazione flip tra 2.4 e 5 GHz; dispositivi con indicazione Wi-Fi/Ethernet, aggiornamento automatico, lista per Station o tutta la LAN (aggiornamento lento 60s) e nomi completati; doppia connessione Ethernet + Wi-Fi con la banda; profili opzionali per due Station con scelta automatica all'avvio e URL personalizzati; blocco biometrico disattivabile anche nella release; interfaccia italiana e inglese; backup completo cifrato; aggiornamenti con note cumulative e verifica SHA-256."
+    },
+    {
+      "versionCode": 59,
+      "versionName": "1.9.6",
+      "notes": "Corretto il valore reale del risparmio energetico LED: led_status=0 è il risparmio attivo; l'app mostra 'Risparmio energetico LED' e il toggle corrispondente. Descrizione abbreviata; rimosso il riferimento al biometrico dal README."
+    },
+    {
+      "versionCode": 58,
+      "versionName": "1.9.5",
+      "notes": "Etichette LED corrette: led_status è il risparmio energetico, non un interruttore generale. Restano accesi Power e i LED lampeggianti."
+    },
+    {
+      "versionCode": 57,
+      "versionName": "1.9.4",
+      "notes": "Verificato il collegamento LAN della seconda Station a 1000 Mbps; card LED con i campi energia; canale Wi-Fi riletto e verificato dopo la scrittura."
+    },
+    {
+      "versionCode": 56,
+      "versionName": "1.9.3",
+      "notes": "Aggiunto il server DHCP principale e ospiti; migliorata la gestione della seconda Station; scroll verticale del tablet verificato."
+    },
+    {
+      "versionCode": 55,
+      "versionName": "1.9.2",
+      "notes": "Scroll verticale a tutta larghezza con card centrate; etichette 2.4/5 GHz più leggibili."
+    },
+    {
+      "versionCode": 54,
+      "versionName": "1.9.1",
+      "notes": "DNS e canale Wi-Fi vengono riletti dopo il salvataggio: se il firmware ignora la modifica, l'app lo segnala. Corretto lo swipe orizzontale."
+    },
+    {
+      "versionCode": 53,
+      "versionName": "1.9.0",
+      "notes": "Funzioni native per log eventi, WPS, DNS, DynDNS, Wake-on-LAN, DMZ, protezione DoS, Wi-Fi avanzato e DHCP; backup impostazioni e profili casa/fuori casa."
+    }
+  ]
 }

@@ -5,18 +5,25 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import it.remake.station.AppState
 import it.remake.station.data.AccessControlInfo
+import it.remake.station.data.AppLocale
 import it.remake.station.data.AccessControlRule
 import it.remake.station.data.AppBackupCodec
 import it.remake.station.data.BandSteeringDevice
 import it.remake.station.data.BandSteeringInfo
 import it.remake.station.data.DmzSettings
 import it.remake.station.data.DnsSettings
+import it.remake.station.data.DeviceConnection
 import it.remake.station.data.DosRule
 import it.remake.station.data.DosSettings
 import it.remake.station.data.DynDnsSettings
 import it.remake.station.data.EnergySettings
 import it.remake.station.data.EventLogEntry
+import it.remake.station.data.FullBackupCodec
+import it.remake.station.data.FullBackupData
+import it.remake.station.data.HomeDevice
 import it.remake.station.data.LanSettings
+import it.remake.station.data.LanguageMode
+import it.remake.station.data.LocalAddresses
 import it.remake.station.data.MacRule
 import it.remake.station.data.NetworkStatus
 import it.remake.station.data.PortForwardRule
@@ -25,6 +32,8 @@ import it.remake.station.data.ProfileMode
 import it.remake.station.data.RouterSettings
 import it.remake.station.data.SecuritySettings
 import it.remake.station.data.SettingsStore
+import it.remake.station.data.StationDevice
+import it.remake.station.data.StationProfile
 import it.remake.station.data.ThemeMode
 import it.remake.station.data.Snapshot
 import it.remake.station.data.UpdateChecker
@@ -35,6 +44,9 @@ import it.remake.station.data.WifiGeneral
 import it.remake.station.data.WifiScheduleInfo
 import it.remake.station.data.WifiScheduleRule
 import it.remake.station.data.WolSettings
+import it.remake.station.data.mergeLanDevices
+import it.remake.station.data.normalizeMac
+import it.remake.station.data.profileForLocalIp
 import it.remake.station.data.WpsState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -115,7 +127,17 @@ data class UiState(
     /** Port triggering. */
     val portTriggers: List<PortTriggerRule>? = null,
     val triggerLoading: Boolean = false,
-)
+    /** Profili opzionali per più Station (disattivi di default). */
+    val profiles: List<StationProfile> = emptyList(),
+    val multiStation: Boolean = false,
+    val activeProfileId: String? = null,
+    val customHosts: List<String> = emptyList(),
+    /** Unione dei dispositivi di tutti i profili per la vista "Tutta la LAN". */
+    val lanDevices: List<StationDevice> = emptyList(),
+) {
+    val activeProfile: StationProfile?
+        get() = profiles.firstOrNull { it.id == activeProfileId }
+}
 
 class StationViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -125,6 +147,10 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
             settings = store.load(),
             aliases = store.loadAliases(),
             kinds = store.loadKinds(),
+            profiles = store.loadProfiles(),
+            multiStation = store.loadMultiStation(),
+            activeProfileId = store.loadActiveProfileId(),
+            customHosts = store.loadCustomHosts(),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -132,9 +158,187 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
     /** Un solo repository: conserva le sessioni HTTP tra un refresh e l'altro. */
     private var repository = StationRepository(_state.value.settings)
     private var wpsPairJob: Job? = null
+    private var lanRefreshJob: Job? = null
+
+    /** Repository per profilo: riusa la sessione HTTP anche nel polling lento. */
+    private val profileRepositories = mutableMapOf<String, StationRepository>()
+    /** Dopo un errore, l'altra Station non viene ritentata per 5 minuti. */
+    private val otherRetryAfter = mutableMapOf<String, Long>()
+
+    /** Nomi visti negli altri profili: servono a riempire le voci Ethernet senza nome. */
+    private val knownNamesByMac = mutableMapOf<String, String>()
+    private val knownNamesByIp = mutableMapOf<String, String>()
+
+    /** Ultima lista grezza per profilo: serve a riconoscere i client Wi-Fi delle altre Station. */
+    private val devicesByProfile = mutableMapOf<String, List<HomeDevice>>()
 
     init {
+        AppLocale.mode = _state.value.settings.language
         refresh()
+        autoSelectProfile()
+    }
+
+    /**
+     * Con più Station, all'avvio riconosce quella a cui il dispositivo è associato:
+     * cerca il proprio IP tra i client online degli altri profili. L'IP compare solo
+     * nella Station che lo sta servendo, quindi non serve leggere l'SSID (e la
+     * posizione). Se nessun profilo corrisponde, resta quello attivo.
+     */
+    private fun autoSelectProfile() {
+        val current = _state.value
+        if (!current.multiStation || current.profiles.size < 2 || current.settings.demo) return
+        val activeId = current.activeProfileId
+        val candidates = current.profiles.filter {
+            it.id != activeId && it.host != current.settings.host
+        }
+        if (candidates.isEmpty()) return
+
+        viewModelScope.launch {
+            val localIps = LocalAddresses.ipv4(getApplication())
+            if (localIps.isEmpty()) return@launch
+
+            val loaded = mutableListOf<Pair<StationProfile, List<HomeDevice>>>()
+            for (profile in candidates) {
+                val settings = current.settings.copy(
+                    host = profile.host,
+                    remoteHost = profile.remoteHost,
+                    username = profile.username,
+                    password = profile.password,
+                )
+                val overview = profileRepository(profile, settings).load().overview ?: continue
+                devicesByProfile[profile.id] = overview.devices
+                rememberNames(overview.devices)
+                loaded += profile to overview.devices
+            }
+
+            // I nomi appresi dagli altri profili possono completare la lista attuale.
+            if (loaded.isNotEmpty()) {
+                val lanDevices = buildLanDevices()
+                _state.update { state ->
+                    state.copy(
+                        snapshot = state.snapshot?.withKnownNames(),
+                        lanDevices = lanDevices,
+                    )
+                }
+            }
+
+            // Se nel frattempo l'utente ha scelto un'altra Station, non sovrascrivere.
+            if (_state.value.activeProfileId != activeId) return@launch
+            val match = profileForLocalIp(localIps, loaded) ?: return@launch
+            applyProfile(match, _state.value.profiles)
+        }
+    }
+
+    private fun rememberNames(devices: List<HomeDevice>) {
+        devices.forEach { device ->
+            val name = device.name?.trim()?.takeIf { it.isNotBlank() } ?: return@forEach
+            normalizeMac(device.mac)?.let { knownNamesByMac[it] = name }
+            device.ip?.trim()?.takeIf { it.isNotBlank() }?.let { knownNamesByIp[it] = name }
+        }
+    }
+
+    /** Riempie solo i nomi mancanti: quelli letti dalla Station attiva restano prioritari. */
+    private fun Snapshot.withKnownNames(): Snapshot {
+        val current = overview ?: return this
+        val activeId = _state.value.activeProfileId
+        val foreignEnabled = _state.value.multiStation
+        val validIds = _state.value.profiles.map { it.id }.toSet()
+        val foreignWifi = if (foreignEnabled) {
+            devicesByProfile
+                .filterKeys { it != activeId && it in validIds }
+                .values
+                .flatten()
+                .filter { it.online && it.connection == DeviceConnection.WIFI }
+        } else {
+            emptyList()
+        }
+        val foreignMacs = foreignWifi.mapNotNull { normalizeMac(it.mac) }.toSet()
+        val foreignIps = foreignWifi.mapNotNull { it.ip }.toSet()
+
+        val devices = current.devices.mapNotNull { device ->
+            // Un client Wi-Fi dell'altra Station, qui, è solo visto attraverso la LAN:
+            // non è un dispositivo di questa Station.
+            val foreignWifiDevice = foreignEnabled &&
+                !(device.online && device.connection == DeviceConnection.WIFI) &&
+                (
+                    normalizeMac(device.mac)?.let { it in foreignMacs } == true ||
+                        device.ip?.let { it in foreignIps } == true
+                    )
+            if (foreignWifiDevice) {
+                null
+            } else if (!device.name.isNullOrBlank()) {
+                device
+            } else {
+                val name = if (foreignEnabled) {
+                    normalizeMac(device.mac)?.let { knownNamesByMac[it] }
+                        ?: device.ip?.let { knownNamesByIp[it] }
+                } else {
+                    null
+                }
+                if (name.isNullOrBlank()) device else device.copy(name = name)
+            }
+        }
+        return copy(overview = current.copy(devices = devices))
+    }
+
+    private fun buildLanDevices(): List<StationDevice> {
+        val current = _state.value
+        val entries = current.profiles.mapNotNull { profile ->
+            devicesByProfile[profile.id]?.map { StationDevice(profile.name, it) }
+        }.flatten()
+        if (entries.isNotEmpty()) return mergeLanDevices(entries)
+
+        val name = current.activeProfile?.name ?: AppLocale.t("Station", "Station")
+        val active = devicesByProfile["active"].orEmpty() +
+            current.activeProfileId?.let { devicesByProfile[it] }.orEmpty()
+        return mergeLanDevices(active.map { StationDevice(name, it) })
+    }
+
+    private fun profileRepository(
+        profile: StationProfile,
+        settings: RouterSettings,
+    ): StationRepository = profileRepositories.getOrPut(profile.id) {
+        StationRepository(settings)
+    }
+
+    /**
+     * Rilegge gli altri profili per "Tutta la LAN". `force` salta il backoff
+     * (tap sul chip o pull-to-refresh); il polling lento lo rispetta.
+     */
+    fun refreshOtherStations(force: Boolean = false) {
+        val current = _state.value
+        if (!current.multiStation || current.profiles.size < 2) return
+        if (lanRefreshJob?.isActive == true) return
+        lanRefreshJob = viewModelScope.launch {
+            for (profile in current.profiles.filter {
+                it.id != current.activeProfileId && it.host != current.settings.host
+            }) {
+                val now = System.currentTimeMillis()
+                if (!force && now < (otherRetryAfter[profile.id] ?: 0L)) continue
+                val settings = current.settings.copy(
+                    host = profile.host,
+                    remoteHost = profile.remoteHost,
+                    username = profile.username,
+                    password = profile.password,
+                )
+                val overview = profileRepository(profile, settings).load().overview
+                if (overview == null) {
+                    // Station spenta o che rifiuta: non insistere per 5 minuti.
+                    otherRetryAfter[profile.id] = System.currentTimeMillis() + 5 * 60_000
+                    continue
+                }
+                otherRetryAfter.remove(profile.id)
+                devicesByProfile[profile.id] = overview.devices
+                rememberNames(overview.devices)
+            }
+            val lanDevices = buildLanDevices()
+            _state.update { state ->
+                state.copy(
+                    snapshot = state.snapshot?.withKnownNames(),
+                    lanDevices = lanDevices,
+                )
+            }
+        }
     }
 
     fun refresh(manual: Boolean = false) {
@@ -142,12 +346,17 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
         val showProgress = manual || _state.value.snapshot?.ok != true
         _state.update { it.copy(loading = true, showProgress = showProgress, message = null) }
         viewModelScope.launch {
-            val snapshot = repository.load()
+            val loaded = repository.load()
+            val activeKey = _state.value.activeProfileId ?: "active"
+            loaded.overview?.let { devicesByProfile[activeKey] = it.devices }
+            val snapshot = loaded.withKnownNames()
+            val lanDevices = buildLanDevices()
             _state.update {
                 it.copy(
                     loading = false,
                     showProgress = false,
                     snapshot = snapshot,
+                    lanDevices = lanDevices,
                     // Gli errori di rete restano nella card della Home: niente snackbar a ripetizione.
                     message = null,
                 )
@@ -156,9 +365,31 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun updateSettings(settings: RouterSettings) {
+        profileRepositories.clear()
+        otherRetryAfter.clear()
         store.save(settings)
+        AppLocale.mode = settings.language
+        val current = _state.value
+        val activeId = current.activeProfileId
+        val profiles = if (current.multiStation && activeId != null) {
+            current.profiles.map { profile ->
+                if (profile.id == activeId) {
+                    profile.copy(
+                        host = settings.host,
+                        remoteHost = settings.remoteHost,
+                        username = settings.username,
+                        password = settings.password,
+                    )
+                } else {
+                    profile
+                }
+            }
+        } else {
+            current.profiles
+        }
+        if (profiles != current.profiles) store.saveProfiles(profiles)
         repository = StationRepository(settings)
-        _state.update { it.copy(settings = settings) }
+        _state.update { it.copy(settings = settings, profiles = profiles) }
         refresh()
     }
 
@@ -188,11 +419,189 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
         updateSettings(settings)
     }
 
+    /** Attiva o disattiva il blocco con impronta, anche nella build di release. */
+    fun setBiometricEnabled(enabled: Boolean) {
+        val settings = _state.value.settings.copy(biometricEnabled = enabled)
+        store.save(settings)
+        _state.update { it.copy(settings = settings) }
+    }
+
     /** Cambia solo il tema, senza rifare il refresh della Station. */
     fun setTheme(mode: ThemeMode) {
         val settings = _state.value.settings.copy(theme = mode)
         store.save(settings)
         _state.update { it.copy(settings = settings) }
+    }
+
+    /** Cambia la lingua dell'interfaccia senza toccare la connessione alla Station. */
+    fun setLanguage(mode: LanguageMode) {
+        val settings = _state.value.settings.copy(language = mode)
+        store.save(settings)
+        AppLocale.mode = mode
+        _state.update { it.copy(settings = settings) }
+    }
+
+    /** Aggiunge un URL personalizzato alla riga delle scorciatoie. */
+    fun addCustomHost(raw: String): String? {
+        val normalized = RouterSettings.normalizeHost(raw)
+        if (normalized.isBlank()) return null
+        if (RouterSettings.KNOWN_HOSTS.contains(normalized)) {
+            _state.update {
+                it.copy(message = AppLocale.t("URL già presente", "URL already present"))
+            }
+            return normalized
+        }
+        val hosts = (_state.value.customHosts + normalized).distinct()
+        store.saveCustomHosts(hosts)
+        _state.update {
+            it.copy(customHosts = hosts, message = AppLocale.t("URL aggiunto", "URL added"))
+        }
+        return normalized
+    }
+
+    // ---------------------------------------------------------------- più Station
+
+    /**
+     * Attiva il cambio rapido tra due (o più) Station. Alla prima attivazione
+     * crea un profilo con i dati già presenti, così l'utente non perde nulla.
+     */
+    fun setMultiStation(enabled: Boolean) {
+        profileRepositories.clear()
+        otherRetryAfter.clear()
+        val current = _state.value
+        if (!enabled) {
+            store.saveMultiStation(false)
+            devicesByProfile.clear()
+            knownNamesByMac.clear()
+            knownNamesByIp.clear()
+            _state.update { it.copy(multiStation = false, lanDevices = emptyList()) }
+            return
+        }
+
+        var profiles = current.profiles.toList()
+        var activeId = current.activeProfileId
+        if (profiles.isEmpty()) {
+            val first = StationProfile(
+                id = "station-1",
+                name = "Station 1",
+                host = current.settings.host,
+                remoteHost = current.settings.remoteHost,
+                username = current.settings.username,
+                password = current.settings.password,
+            )
+            profiles = listOf(first)
+            activeId = first.id
+        } else if (activeId == null || profiles.none { it.id == activeId }) {
+            activeId = profiles.firstOrNull { it.host == current.settings.host }?.id
+                ?: profiles.first().id
+        }
+
+        // Il profilo attivo deve riflettere i dati correnti, non quelli vecchi.
+        val active = profiles.first { it.id == activeId }
+        profiles = profiles.map { profile ->
+            if (profile.id == active.id) {
+                profile.copy(
+                    host = current.settings.host,
+                    remoteHost = current.settings.remoteHost,
+                    username = current.settings.username,
+                    password = current.settings.password,
+                )
+            } else {
+                profile
+            }
+        }
+        store.saveProfiles(profiles)
+        store.saveActiveProfileId(activeId)
+        store.saveMultiStation(true)
+        _state.update {
+            it.copy(multiStation = true, profiles = profiles, activeProfileId = activeId)
+        }
+    }
+
+    /** Salva un profilo nuovo o modificato. Se è quello attivo, aggiorna la connessione. */
+    fun saveProfile(profile: StationProfile) {
+        profileRepositories.remove(profile.id)
+        otherRetryAfter.remove(profile.id)
+        val current = _state.value
+        val normalized = profile.copy(
+            name = profile.name.trim().ifBlank { "Station" },
+            host = profile.host.trim().ifBlank { RouterSettings.DEFAULT_HOST },
+            username = profile.username.trim().ifBlank { RouterSettings.DEFAULT_USER },
+        )
+        val exists = current.profiles.any { it.id == normalized.id }
+        val profiles = if (exists) {
+            current.profiles.map { if (it.id == normalized.id) normalized else it }
+        } else {
+            current.profiles + normalized
+        }
+        store.saveProfiles(profiles)
+
+        if (normalized.id == current.activeProfileId || current.profiles.isEmpty()) {
+            applyProfile(normalized, profiles)
+        } else {
+            _state.update {
+                it.copy(profiles = profiles, message = AppLocale.t("Station salvata", "Station saved"))
+            }
+        }
+    }
+
+    /** Passa a un'altra Station senza perdere le credenziali della precedente. */
+    fun activateProfile(id: String) {
+        val current = _state.value
+        val profile = current.profiles.firstOrNull { it.id == id } ?: return
+        if (current.activeProfileId == id) return
+        applyProfile(profile, current.profiles)
+    }
+
+    /** Elimina un profilo. Non permette di restare senza nessuna Station. */
+    fun deleteProfile(id: String) {
+        profileRepositories.remove(id)
+        otherRetryAfter.remove(id)
+        val current = _state.value
+        val remaining = current.profiles.filterNot { it.id == id }
+        if (remaining.isEmpty()) {
+            _state.update {
+                it.copy(message = AppLocale.t("Serve almeno una Station", "At least one Station is required"))
+            }
+            return
+        }
+        store.saveProfiles(remaining)
+        devicesByProfile.remove(id)
+        if (current.activeProfileId == id) {
+            applyProfile(remaining.first(), remaining)
+        } else {
+            _state.update {
+                it.copy(
+                    profiles = remaining,
+                    lanDevices = buildLanDevices(),
+                    message = AppLocale.t("Station eliminata", "Station deleted"),
+                )
+            }
+        }
+    }
+
+    private fun applyProfile(profile: StationProfile, profiles: List<StationProfile>) {
+        profileRepositories.remove(profile.id)
+        otherRetryAfter.remove(profile.id)
+        val settings = _state.value.settings.copy(
+            host = profile.host,
+            remoteHost = profile.remoteHost,
+            username = profile.username,
+            password = profile.password,
+        )
+        store.save(settings)
+        store.saveActiveProfileId(profile.id)
+        store.saveProfiles(profiles)
+        repository = StationRepository(settings)
+        _state.update {
+            it.copy(
+                settings = settings,
+                profiles = profiles,
+                activeProfileId = profile.id,
+                message = "Station: ${profile.name}",
+            )
+        }
+        refresh()
     }
 
     fun setUpdateUrl(url: String) {
@@ -217,14 +626,14 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     info.versionCode
                 }
             }.getOrDefault(0)
-            UpdateChecker.check(_state.value.settings.updateUrl)
+            UpdateChecker.check(_state.value.settings.updateUrl, current)
                 .onSuccess { info ->
                     val newer = info.versionCode > current
                     _state.update {
                         it.copy(
                             updateChecking = false,
                             updateInfo = if (newer) info else null,
-                            updateError = if (newer) null else "Sei gia' aggiornato (${info.versionName})",
+                            updateError = if (newer) null else "Sei già aggiornato (${info.versionName})",
                         )
                     }
                 }
@@ -232,7 +641,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             updateChecking = false,
-                            updateError = error.message ?: "Controllo non riuscito",
+                            updateError = error.message
+                                ?: AppLocale.t("Controllo non riuscito", "Check failed"),
                         )
                     }
                 }
@@ -247,7 +657,7 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
             val app = getApplication<Application>()
             val dir = java.io.File(app.cacheDir, "updates").apply { mkdirs() }
             val dest = java.io.File(dir, "StationApp-${info.versionName}.apk")
-            UpdateChecker.download(info.apkUrl, dest)
+            UpdateChecker.download(info.apkUrl, dest, info.sha256)
                 .onSuccess { file ->
                     _state.update { it.copy(updateDownloading = false, updateFile = file) }
                 }
@@ -255,7 +665,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             updateDownloading = false,
-                            updateError = error.message ?: "Download non riuscito",
+                            updateError = error.message
+                                ?: AppLocale.t("Download non riuscito", "Download failed"),
                         )
                     }
                 }
@@ -279,12 +690,101 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                 aliases = backup.aliases,
                 kinds = backup.kinds,
                 blockedMacs = backup.blocked.map { rule -> rule.mac.uppercase() }.toSet(),
-                message = "Backup importato: ${backup.aliases.size} nomi, " +
-                    "${backup.kinds.size} tipi, ${backup.blocked.size} blocchi",
+                message = AppLocale.t(
+                    "Backup importato: ${backup.aliases.size} nomi, " +
+                        "${backup.kinds.size} tipi, ${backup.blocked.size} blocchi",
+                    "Backup imported: ${backup.aliases.size} names, " +
+                        "${backup.kinds.size} types, ${backup.blocked.size} blocks",
+                ),
             )
         }
     }.onFailure { error ->
-        _state.update { it.copy(message = error.message ?: "Backup non valido") }
+        _state.update {
+            it.copy(
+                message = error.message
+                    ?: AppLocale.t("Backup non valido", "Invalid backup"),
+            )
+        }
+    }
+
+    /**
+     * Backup completo cifrato: include host, credenziali, profili, URL personalizzati,
+     * tema, nome/tipi/blocchi. Serve per migrare da debug a release senza reinserire tutto.
+     */
+    fun exportFullBackup(password: String): Result<String> = runCatching {
+        val current = _state.value
+        FullBackupCodec.encode(
+            FullBackupData(
+                settings = current.settings,
+                profiles = current.profiles,
+                multiStation = current.multiStation,
+                activeProfileId = current.activeProfileId,
+                customHosts = current.customHosts,
+                aliases = current.aliases,
+                kinds = current.kinds,
+                blocked = store.loadBlocked(),
+            ),
+            password,
+        )
+    }
+
+    fun importFullBackup(text: String, password: String): Result<Unit> = runCatching {
+        val backup = FullBackupCodec.decode(text, password)
+        var profiles = backup.profiles
+        var activeId = backup.activeProfileId
+        if (backup.multiStation && profiles.isEmpty()) {
+            val first = StationProfile(
+                id = "station-1",
+                name = "Station 1",
+                host = backup.settings.host,
+                remoteHost = backup.settings.remoteHost,
+                username = backup.settings.username,
+                password = backup.settings.password,
+            )
+            profiles = listOf(first)
+            activeId = first.id
+        }
+        if (activeId == null || profiles.none { it.id == activeId }) {
+            activeId = profiles.firstOrNull()?.id
+        }
+
+        store.save(backup.settings)
+        AppLocale.mode = backup.settings.language
+        store.saveProfiles(profiles)
+        store.saveMultiStation(backup.multiStation)
+        store.saveActiveProfileId(activeId)
+        store.saveCustomHosts(backup.customHosts)
+        store.saveAliases(backup.aliases)
+        store.saveKinds(backup.kinds)
+        store.saveBlocked(backup.blocked)
+        repository = StationRepository(backup.settings)
+        profileRepositories.clear()
+        otherRetryAfter.clear()
+        devicesByProfile.clear()
+        knownNamesByMac.clear()
+        knownNamesByIp.clear()
+        _state.update {
+            it.copy(
+                settings = backup.settings,
+                profiles = profiles,
+                multiStation = backup.multiStation,
+                activeProfileId = activeId,
+                customHosts = backup.customHosts,
+                aliases = backup.aliases,
+                kinds = backup.kinds,
+                blockedMacs = backup.blocked.map { rule -> rule.mac.uppercase() }.toSet(),
+                lanDevices = emptyList(),
+                message = AppLocale.t("Configurazione importata", "Configuration imported"),
+            )
+        }
+        refresh()
+    }.onFailure { error ->
+        _state.update {
+            it.copy(
+                message = error.message
+                    ?: AppLocale.t("Backup completo non valido", "Invalid full backup"),
+            )
+        }
     }
 
     /** Al ritorno in primo piano: se eravamo scollegati, riprova da solo. */
@@ -338,7 +838,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             wifiLoading = false,
-                            wifiError = error.message ?: "Station non raggiungibile",
+                            wifiError = error.message
+                                ?: AppLocale.t("Station non raggiungibile", "Station unreachable"),
                         )
                     }
                 }
@@ -419,14 +920,22 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             wpsLoading = false,
-                            message = if (enabled) "WPS attivo" else "WPS disattivato",
+                            message = if (enabled) {
+                                AppLocale.t("WPS attivo", "WPS on")
+                            } else {
+                                AppLocale.t("WPS disattivato", "WPS off")
+                            },
                         )
                     }
                     refreshWps()
                 }
                 .onFailure { error ->
                     _state.update {
-                        it.copy(wpsLoading = false, message = error.message ?: "WPS non modificato")
+                        it.copy(
+                            wpsLoading = false,
+                            message = error.message
+                                ?: AppLocale.t("WPS non modificato", "WPS not changed"),
+                        )
                     }
                 }
         }
@@ -435,7 +944,13 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
     fun startWpsPair() {
         if (_state.value.wpsPairing) return
         _state.update {
-            it.copy(wpsPairing = true, message = "WPS: premi il pulsante sul dispositivo da collegare")
+            it.copy(
+                wpsPairing = true,
+                message = AppLocale.t(
+                    "WPS: premi il pulsante sul dispositivo da collegare",
+                    "WPS: press the button on the device to connect",
+                ),
+            )
         }
         wpsPairJob = viewModelScope.launch {
             try {
@@ -444,7 +959,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             wpsPairing = false,
-                            message = started.exceptionOrNull()?.message ?: "WPS non avviato",
+                            message = started.exceptionOrNull()?.message
+                                ?: AppLocale.t("WPS non avviato", "WPS not started"),
                         )
                     }
                     return@launch
@@ -456,12 +972,20 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     val paired = repository.wpsPairStatus().getOrDefault(false)
                     if (paired) {
                         _state.update {
-                            it.copy(wpsPairing = false, message = "WPS: dispositivo collegato")
+                            it.copy(
+                                wpsPairing = false,
+                                message = AppLocale.t("WPS: dispositivo collegato", "WPS: device connected"),
+                            )
                         }
                         return@launch
                     }
                 }
-                _state.update { it.copy(wpsPairing = false, message = "WPS: tempo scaduto") }
+                _state.update {
+                    it.copy(
+                        wpsPairing = false,
+                        message = AppLocale.t("WPS: tempo scaduto", "WPS: timed out"),
+                    )
+                }
             } finally {
                 wpsPairJob = null
             }
@@ -473,7 +997,12 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
         wpsPairJob = null
         viewModelScope.launch {
             repository.stopWpsPair()
-            _state.update { it.copy(wpsPairing = false, message = "WPS: accoppiamento annullato") }
+            _state.update {
+                it.copy(
+                    wpsPairing = false,
+                    message = AppLocale.t("WPS: accoppiamento annullato", "WPS: pairing cancelled"),
+                )
+            }
         }
     }
 
@@ -511,9 +1040,15 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                             },
                             message = if (fiveGhz) {
-                                "Canale 5 GHz aggiornato: i dispositivi su 5 GHz possono riconnettersi"
+                                AppLocale.t(
+                                    "Canale 5 GHz aggiornato: i dispositivi su 5 GHz possono riconnettersi",
+                                    "5 GHz channel updated: 5 GHz devices may reconnect",
+                                )
                             } else {
-                                "Canale 2.4 GHz aggiornato: i dispositivi su 2.4 GHz possono riconnettersi"
+                                AppLocale.t(
+                                    "Canale 2.4 GHz aggiornato: i dispositivi su 2.4 GHz possono riconnettersi",
+                                    "2.4 GHz channel updated: 2.4 GHz devices may reconnect",
+                                )
                             },
                         )
                     }
@@ -522,7 +1057,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             wifiAdvancedLoading = false,
-                            message = error.message ?: "Canale Wi-Fi non modificato",
+                            message = error.message
+                                ?: AppLocale.t("Canale Wi-Fi non modificato", "Wi-Fi channel not changed"),
                         )
                     }
                 }
@@ -548,13 +1084,17 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             dnsLoading = false,
                             dns = DnsSettings(auto, configureAll, ip4Primary, ip4Secondary, ip6Primary, ip6Secondary),
-                            message = "DNS aggiornati",
+                            message = AppLocale.t("DNS aggiornati", "DNS updated"),
                         )
                     }
                 }
                 .onFailure { error ->
                     _state.update {
-                        it.copy(dnsLoading = false, message = error.message ?: "DNS non modificati")
+                        it.copy(
+                            dnsLoading = false,
+                            message = error.message
+                                ?: AppLocale.t("DNS non modificati", "DNS not changed"),
+                        )
                     }
                 }
         }
@@ -582,13 +1122,21 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                                 account = account,
                                 password = password,
                             ),
-                            message = if (enabled) "DynDNS attivo" else "DynDNS disattivato",
+                            message = if (enabled) {
+                                AppLocale.t("DynDNS attivo", "DynDNS on")
+                            } else {
+                                AppLocale.t("DynDNS disattivato", "DynDNS off")
+                            },
                         )
                     }
                 }
                 .onFailure { error ->
                     _state.update {
-                        it.copy(dyndnsLoading = false, message = error.message ?: "DynDNS non modificato")
+                        it.copy(
+                            dyndnsLoading = false,
+                            message = error.message
+                                ?: AppLocale.t("DynDNS non modificato", "DynDNS not changed"),
+                        )
                     }
                 }
         }
@@ -604,13 +1152,21 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             wolLoading = false,
                             wol = WolSettings(enabled, publicPort, lanPort),
-                            message = if (enabled) "Wake-on-LAN attivo" else "Wake-on-LAN disattivato",
+                            message = if (enabled) {
+                                AppLocale.t("Wake-on-LAN attivo", "Wake-on-LAN on")
+                            } else {
+                                AppLocale.t("Wake-on-LAN disattivato", "Wake-on-LAN off")
+                            },
                         )
                     }
                 }
                 .onFailure { error ->
                     _state.update {
-                        it.copy(wolLoading = false, message = error.message ?: "Wake-on-LAN non modificato")
+                        it.copy(
+                            wolLoading = false,
+                            message = error.message
+                                ?: AppLocale.t("Wake-on-LAN non modificato", "Wake-on-LAN not changed"),
+                        )
                     }
                 }
         }
@@ -626,13 +1182,21 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             dmzLoading = false,
                             dmz = it.dmz?.copy(enabled = enabled, ip = ip),
-                            message = if (enabled) "DMZ attiva" else "DMZ disattivata",
+                            message = if (enabled) {
+                                AppLocale.t("DMZ attiva", "DMZ on")
+                            } else {
+                                AppLocale.t("DMZ disattivata", "DMZ off")
+                            },
                         )
                     }
                 }
                 .onFailure { error ->
                     _state.update {
-                        it.copy(dmzLoading = false, message = error.message ?: "DMZ non modificata")
+                        it.copy(
+                            dmzLoading = false,
+                            message = error.message
+                                ?: AppLocale.t("DMZ non modificata", "DMZ not changed"),
+                        )
                     }
                 }
         }
@@ -648,12 +1212,21 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             security = security.copy(dos = dos),
-                            message = if (dos.enabled) "Protezione DoS attiva" else "Protezione DoS disattivata",
+                            message = if (dos.enabled) {
+                                AppLocale.t("Protezione DoS attiva", "DoS protection on")
+                            } else {
+                                AppLocale.t("Protezione DoS disattivata", "DoS protection off")
+                            },
                         )
                     }
                 }
                 .onFailure { error ->
-                    _state.update { it.copy(message = error.message ?: "Protezione DoS non modificata") }
+                    _state.update {
+                        it.copy(
+                            message = error.message
+                                ?: AppLocale.t("Protezione DoS non modificata", "DoS protection not changed"),
+                        )
+                    }
                 }
         }
     }
@@ -669,7 +1242,7 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             accessControlLoading = false,
                             accessControl = current.copy(rules = rules),
-                            message = "Regole di accesso aggiornate",
+                            message = AppLocale.t("Regole di accesso aggiornate", "Access rules updated"),
                         )
                     }
                 }
@@ -677,7 +1250,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             accessControlLoading = false,
-                            message = error.message ?: "Regole di accesso non modificate",
+                            message = error.message
+                                ?: AppLocale.t("Regole di accesso non modificate", "Access rules not changed"),
                         )
                     }
                 }
@@ -694,7 +1268,7 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             triggerLoading = false,
                             portTriggers = triggers,
-                            message = "Port triggering aggiornato",
+                            message = AppLocale.t("Port triggering aggiornato", "Port triggering updated"),
                         )
                     }
                 }
@@ -702,7 +1276,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             triggerLoading = false,
-                            message = error.message ?: "Port triggering non modificato",
+                            message = error.message
+                                ?: AppLocale.t("Port triggering non modificato", "Port triggering not changed"),
                         )
                     }
                 }
@@ -721,7 +1296,11 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 .onFailure { error ->
                     _state.update {
-                        it.copy(eventLogLoading = false, message = error.message ?: "Log non leggibile")
+                        it.copy(
+                            eventLogLoading = false,
+                            message = error.message
+                                ?: AppLocale.t("Log non leggibile", "Log not readable"),
+                        )
                     }
                 }
         }
@@ -734,14 +1313,19 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
             repository.deleteEventLog()
                 .onSuccess {
                     _state.update {
-                        it.copy(eventLog = emptyList(), eventLogLoading = false, message = "Log eventi cancellato")
+                        it.copy(
+                            eventLog = emptyList(),
+                            eventLogLoading = false,
+                            message = AppLocale.t("Log eventi cancellato", "Event log deleted"),
+                        )
                     }
                 }
                 .onFailure { error ->
                     _state.update {
                         it.copy(
                             eventLogLoading = false,
-                            message = error.message ?: "Log non cancellato",
+                            message = error.message
+                                ?: AppLocale.t("Log non cancellato", "Log not deleted"),
                         )
                     }
                 }
@@ -757,13 +1341,20 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             loading = false,
-                            message = "Riavvio inviato: la Station torna tra circa un minuto",
+                            message = AppLocale.t(
+                                "Riavvio inviato: la Station torna tra circa un minuto",
+                                "Restart sent: the Station returns in about a minute",
+                            ),
                         )
                     }
                 }
                 .onFailure { error ->
                     _state.update {
-                        it.copy(loading = false, message = error.message ?: "Riavvio non riuscito")
+                        it.copy(
+                            loading = false,
+                            message = error.message
+                                ?: AppLocale.t("Riavvio non riuscito", "Restart failed"),
+                        )
                     }
                 }
         }
@@ -799,7 +1390,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             bandLoading = false,
-                            message = error.message ?: "Band steering non modificato",
+                            message = error.message
+                                ?: AppLocale.t("Band steering non modificato", "Band steering not changed"),
                         )
                     }
                 }
@@ -826,7 +1418,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             portLoading = false,
-                            message = error.message ?: "Port forwarding non modificato",
+                            message = error.message
+                                ?: AppLocale.t("Port forwarding non modificato", "Port forwarding not changed"),
                         )
                     }
                 }
@@ -859,7 +1452,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             scheduleLoading = false,
-                            message = error.message ?: "Programmazione non modificata",
+                            message = error.message
+                                ?: AppLocale.t("Programmazione non modificata", "Schedule not changed"),
                         )
                     }
                 }
@@ -874,12 +1468,21 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             security = security.copy(firewallEnabled = enabled),
-                            message = if (enabled) "Firewall attivo" else "Firewall disattivato",
+                            message = if (enabled) {
+                                AppLocale.t("Firewall attivo", "Firewall on")
+                            } else {
+                                AppLocale.t("Firewall disattivato", "Firewall off")
+                            },
                         )
                     }
                 }
                 .onFailure { error ->
-                    _state.update { it.copy(message = error.message ?: "Firewall non modificato") }
+                    _state.update {
+                        it.copy(
+                            message = error.message
+                                ?: AppLocale.t("Firewall non modificato", "Firewall not changed"),
+                        )
+                    }
                 }
         }
     }
@@ -892,12 +1495,21 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             security = security.copy(allowPing = enabled),
-                            message = if (enabled) "Ping consentito" else "Ping bloccato",
+                            message = if (enabled) {
+                                AppLocale.t("Ping consentito", "Ping allowed")
+                            } else {
+                                AppLocale.t("Ping bloccato", "Ping blocked")
+                            },
                         )
                     }
                 }
                 .onFailure { error ->
-                    _state.update { it.copy(message = error.message ?: "Firewall non modificato") }
+                    _state.update {
+                        it.copy(
+                            message = error.message
+                                ?: AppLocale.t("Firewall non modificato", "Firewall not changed"),
+                        )
+                    }
                 }
         }
     }
@@ -910,12 +1522,21 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             security = security.copy(upnpEnabled = enabled),
-                            message = if (enabled) "UPnP attivo" else "UPnP disattivato",
+                            message = if (enabled) {
+                                AppLocale.t("UPnP attivo", "UPnP on")
+                            } else {
+                                AppLocale.t("UPnP disattivato", "UPnP off")
+                            },
                         )
                     }
                 }
                 .onFailure { error ->
-                    _state.update { it.copy(message = error.message ?: "UPnP non modificato") }
+                    _state.update {
+                        it.copy(
+                            message = error.message
+                                ?: AppLocale.t("UPnP non modificato", "UPnP not changed"),
+                        )
+                    }
                 }
         }
     }
@@ -934,7 +1555,11 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                                 dhcpEnabled = mainEnabled,
                                 guestDhcpEnabled = guestEnabled,
                             ),
-                            message = if (mainEnabled) "Server DHCP attivo" else "Server DHCP disattivato",
+                            message = if (mainEnabled) {
+                                AppLocale.t("Server DHCP attivo", "DHCP server on")
+                            } else {
+                                AppLocale.t("Server DHCP disattivato", "DHCP server off")
+                            },
                         )
                     }
                 }
@@ -942,7 +1567,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             lanLoading = false,
-                            message = error.message ?: "Server DHCP non modificato",
+                            message = error.message
+                                ?: AppLocale.t("Server DHCP non modificato", "DHCP server not changed"),
                         )
                     }
                 }
@@ -961,9 +1587,9 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                             energyLoading = false,
                             energy = actual ?: it.energy?.copy(ledSavingEnabled = enabled),
                             message = if (enabled) {
-                                "Risparmio energetico LED attivo"
+                                AppLocale.t("Risparmio energetico LED attivo", "LED power saving on")
                             } else {
-                                "Risparmio energetico LED disattivato"
+                                AppLocale.t("Risparmio energetico LED disattivato", "LED power saving off")
                             },
                         )
                     }
@@ -972,7 +1598,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             energyLoading = false,
-                            message = error.message ?: "LED non modificato",
+                            message = error.message
+                                ?: AppLocale.t("LED non modificato", "LED not changed"),
                         )
                     }
                 }
@@ -999,7 +1626,8 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             networkLoading = false,
-                            networkError = error.message ?: "Station non raggiungibile",
+                            networkError = error.message
+                                ?: AppLocale.t("Station non raggiungibile", "Station unreachable"),
                         )
                     }
                 }
@@ -1012,12 +1640,22 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(loading = true) }
             repository.saveWifi(model)
                 .onSuccess {
-                    _state.update { it.copy(loading = false, wifi = model, message = "Wi-Fi aggiornato") }
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            wifi = model,
+                            message = AppLocale.t("Wi-Fi aggiornato", "Wi-Fi updated"),
+                        )
+                    }
                     loadWifi()
                 }
                 .onFailure { error ->
                     _state.update {
-                        it.copy(loading = false, message = error.message ?: "Salvataggio non riuscito")
+                        it.copy(
+                            loading = false,
+                            message = error.message
+                                ?: AppLocale.t("Salvataggio non riuscito", "Save failed"),
+                        )
                     }
                 }
         }
@@ -1048,13 +1686,22 @@ class StationViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             blockedMacs = rules.map { rule -> rule.mac.uppercase() }.toSet(),
-                            message = if (blocked) "Dispositivo bloccato" else "Dispositivo sbloccato",
+                            message = if (blocked) {
+                                AppLocale.t("Dispositivo bloccato", "Device blocked")
+                            } else {
+                                AppLocale.t("Dispositivo sbloccato", "Device unblocked")
+                            },
                         )
                     }
                     refresh()
                 }
                 .onFailure { error ->
-                    _state.update { it.copy(message = error.message ?: "Operazione non riuscita") }
+                    _state.update {
+                        it.copy(
+                            message = error.message
+                                ?: AppLocale.t("Operazione non riuscita", "Operation failed"),
+                        )
+                    }
                 }
         }
     }

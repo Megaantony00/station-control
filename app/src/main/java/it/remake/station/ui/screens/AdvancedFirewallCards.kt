@@ -30,9 +30,10 @@ import androidx.compose.ui.unit.dp
 import it.remake.station.data.AccessControlRule
 import it.remake.station.data.EventLogEntry
 import it.remake.station.data.PortTriggerRule
-import it.remake.station.ui.SectionCard
+import it.remake.station.ui.ExpandableSectionCard
 import it.remake.station.ui.StationViewModel
 import it.remake.station.ui.UiState
+import it.remake.station.ui.tr
 
 // ------------------------------------------------------------------ controllo accessi
 
@@ -43,31 +44,40 @@ fun AccessControlCard(state: UiState, viewModel: StationViewModel) {
     var edit by remember { mutableStateOf<AccessControlRule?>(null) }
     var confirmDelete by remember { mutableStateOf<AccessControlRule?>(null) }
 
-    SectionCard(
-        "Controllo accessi",
+    ExpandableSectionCard(
+        tr("Controllo accessi", "Access control"),
         when {
-            info == null -> "Lettura in corso"
-            info.max == 0 -> "Non supportato"
-            else -> "${info.rules.size}/${info.max} regole"
+            info == null -> tr("Lettura in corso", "Loading")
+            info.max == 0 -> tr("Non supportato", "Not supported")
+            else -> tr(
+                "${info.rules.size}/${info.max} regole",
+                "${info.rules.size}/${info.max} rules",
+            )
         },
     ) {
         if (info == null) {
             Text(
-                "Lettura in corso.",
+                tr("Lettura in corso.", "Loading."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             if (info.max == 0) {
                 Text(
-                    "Questo firmware non espone il controllo accessi: la pagina della Station restituisce una lista vuota.",
+                    tr(
+                        "Questo firmware non espone il controllo accessi: la pagina della Station restituisce una lista vuota.",
+                        "This firmware does not expose access control: the Station returns an empty list.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (info.max > 0 && info.rules.isEmpty()) {
                 Text(
-                    "Nessuna regola. Il traffico segue le regole normali del firewall.",
+                    tr(
+                        "Nessuna regola. Il traffico segue le regole normali del firewall.",
+                        "No rules. Traffic follows the normal firewall rules.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -81,7 +91,7 @@ fun AccessControlCard(state: UiState, viewModel: StationViewModel) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                rule.name.ifBlank { "Regola ${index + 1}" },
+                                rule.name.ifBlank { tr("Regola ${index + 1}", "Rule ${index + 1}") },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                             )
@@ -107,11 +117,11 @@ fun AccessControlCard(state: UiState, viewModel: StationViewModel) {
                         TextButton(
                             onClick = { edit = rule },
                             enabled = !state.accessControlLoading,
-                        ) { Text("Modifica") }
+                        ) { Text(tr("Modifica", "Edit")) }
                         TextButton(
                             onClick = { confirmDelete = rule },
                             enabled = !state.accessControlLoading,
-                        ) { Text("Elimina") }
+                        ) { Text(tr("Elimina", "Delete")) }
                     }
                 }
             }
@@ -121,10 +131,13 @@ fun AccessControlCard(state: UiState, viewModel: StationViewModel) {
                     modifier = Modifier.fillMaxWidth(),
                     enabled = info.rules.size < info.max && !state.accessControlLoading,
                 ) {
-                    Text("Aggiungi regola")
+                    Text(tr("Aggiungi regola", "Add rule"))
                 }
                 Text(
-                    "Le regole vengono applicate in ordine. Una regola di blocco può isolare un dispositivo: controlla sempre IP e direzione.",
+                    tr(
+                        "Le regole vengono applicate in ordine. Una regola di blocco può isolare un dispositivo: controlla sempre IP e direzione.",
+                        "Rules are applied in order. A block rule can isolate a device: always check IP and direction.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -157,18 +170,18 @@ fun AccessControlCard(state: UiState, viewModel: StationViewModel) {
     confirmDelete?.let { rule ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Eliminare la regola?") },
-            text = { Text(rule.name.ifBlank { "Regola senza nome" }) },
+            title = { Text(tr("Eliminare la regola?", "Delete the rule?")) },
+            text = { Text(rule.name.ifBlank { tr("Regola senza nome", "Unnamed rule") }) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmDelete = null
                         viewModel.saveAccessControl(info?.rules.orEmpty().filter { it !== rule })
                     },
-                ) { Text("Elimina") }
+                ) { Text(tr("Elimina", "Delete")) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = null }) { Text("Annulla") }
+                TextButton(onClick = { confirmDelete = null }) { Text(tr("Annulla", "Cancel")) }
             },
         )
     }
@@ -197,7 +210,15 @@ private fun AccessControlDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Nuova regola" else "Modifica regola") },
+        title = {
+            Text(
+                if (initial == null) {
+                    tr("Nuova regola", "New rule")
+                } else {
+                    tr("Modifica regola", "Edit rule")
+                },
+            )
+        },
         text = {
             Column(
                 Modifier
@@ -205,45 +226,71 @@ private fun AccessControlDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                AdvField("Nome", name, { name = it })
-                AdvField("Ordine", order, { order = it }, numeric = true)
+                AdvField(tr("Nome", "Name"), name, { name = it })
+                AdvField(tr("Ordine", "Order"), order, { order = it }, numeric = true)
                 ChoiceField(
-                    "Azione",
+                    tr("Azione", "Action"),
                     policy,
-                    listOf("accept" to "Consenti", "deny" to "Blocca"),
+                    listOf(
+                        "accept" to tr("Consenti", "Allow"),
+                        "deny" to tr("Blocca", "Block"),
+                    ),
                     { policy = it },
                 )
                 ChoiceField(
-                    "Interfaccia",
+                    tr("Interfaccia", "Interface"),
                     interfaceName,
                     listOf("lan" to "LAN", "wan1" to "WAN 1", "wan2" to "WAN 2"),
                     { interfaceName = it },
                 )
                 ChoiceField(
-                    "Protocollo IP",
+                    tr("Protocollo IP", "IP protocol"),
                     protocol,
                     listOf("ipv4" to "IPv4", "ipv6" to "IPv6"),
                     { protocol = it },
                 )
                 ChoiceField(
-                    "Direzione",
+                    tr("Direzione", "Direction"),
                     direction,
-                    listOf("input" to "Ingresso", "output" to "Uscita"),
+                    listOf(
+                        "input" to tr("Ingresso", "Inbound"),
+                        "output" to tr("Uscita", "Outbound"),
+                    ),
                     { direction = it },
                 )
                 ChoiceField(
-                    "Protocollo trasporto",
+                    tr("Protocollo trasporto", "Transport protocol"),
                     ipProtocol,
                     listOf("tcp" to "TCP", "udp" to "UDP", "tcp_udp" to "TCP + UDP"),
                     { ipProtocol = it },
                 )
-                AdvField("IP sorgente (vuoto = qualsiasi)", sourceIp, { sourceIp = it })
-                AdvField("Maschera sorgente", sourceMask, { sourceMask = it })
-                AdvField("Porte sorgente (es. 80-80)", sourcePorts, { sourcePorts = it })
-                AdvField("IP destinazione (vuoto = qualsiasi)", destinationIp, { destinationIp = it })
-                AdvField("Maschera destinazione", destinationMask, { destinationMask = it })
-                AdvField("Porte destinazione (es. 80-80)", destinationPorts, { destinationPorts = it })
-                AdvField("TOS (es. 0-0)", tos, { tos = it })
+                AdvField(
+                    tr("IP sorgente (vuoto = qualsiasi)", "Source IP (empty = any)"),
+                    sourceIp,
+                    { sourceIp = it },
+                )
+                AdvField(tr("Maschera sorgente", "Source mask"), sourceMask, { sourceMask = it })
+                AdvField(
+                    tr("Porte sorgente (es. 80-80)", "Source ports (e.g. 80-80)"),
+                    sourcePorts,
+                    { sourcePorts = it },
+                )
+                AdvField(
+                    tr("IP destinazione (vuoto = qualsiasi)", "Destination IP (empty = any)"),
+                    destinationIp,
+                    { destinationIp = it },
+                )
+                AdvField(
+                    tr("Maschera destinazione", "Destination mask"),
+                    destinationMask,
+                    { destinationMask = it },
+                )
+                AdvField(
+                    tr("Porte destinazione (es. 80-80)", "Destination ports (e.g. 80-80)"),
+                    destinationPorts,
+                    { destinationPorts = it },
+                )
+                AdvField(tr("TOS (es. 0-0)", "TOS (e.g. 0-0)"), tos, { tos = it })
             }
         },
         confirmButton = {
@@ -270,10 +317,10 @@ private fun AccessControlDialog(
                         ),
                     )
                 },
-            ) { Text("Salva") }
+            ) { Text(tr("Salva", "Save")) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annulla") }
+            TextButton(onClick = onDismiss) { Text(tr("Annulla", "Cancel")) }
         },
     )
 }
@@ -286,17 +333,24 @@ fun PortTriggerCard(state: UiState, viewModel: StationViewModel) {
     var add by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf<PortTriggerRule?>(null) }
 
-    SectionCard("Port triggering", if (triggers == null) "Lettura in corso" else "${triggers.size} regole") {
+    ExpandableSectionCard(
+        "Port triggering",
+        if (triggers == null) {
+            tr("Lettura in corso", "Loading")
+        } else {
+            tr("${triggers.size} regole", "${triggers.size} rules")
+        },
+    ) {
         if (triggers == null) {
             Text(
-                "Lettura in corso.",
+                tr("Lettura in corso.", "Loading."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             if (triggers.isEmpty()) {
                 Text(
-                    "Nessuna regola.",
+                    tr("Nessuna regola.", "No rules."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -314,7 +368,7 @@ fun PortTriggerCard(state: UiState, viewModel: StationViewModel) {
                     TextButton(
                         onClick = { delete = rule },
                         enabled = !state.triggerLoading,
-                    ) { Text("Elimina") }
+                    ) { Text(tr("Elimina", "Delete")) }
                 }
             }
             OutlinedButton(
@@ -322,10 +376,13 @@ fun PortTriggerCard(state: UiState, viewModel: StationViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !state.triggerLoading,
             ) {
-                Text("Aggiungi regola")
+                Text(tr("Aggiungi regola", "Add rule"))
             }
             Text(
-                "Port triggering apre le porte in ingresso solo dopo una connessione in uscita dalla rete.",
+                tr(
+                    "Port triggering apre le porte in ingresso solo dopo una connessione in uscita dalla rete.",
+                    "Port triggering opens inbound ports only after an outbound connection from the network.",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -344,7 +401,7 @@ fun PortTriggerCard(state: UiState, viewModel: StationViewModel) {
     delete?.let { rule ->
         AlertDialog(
             onDismissRequest = { delete = null },
-            title = { Text("Eliminare la regola?") },
+            title = { Text(tr("Eliminare la regola?", "Delete the rule?")) },
             text = { Text(rule.summary) },
             confirmButton = {
                 TextButton(
@@ -352,10 +409,10 @@ fun PortTriggerCard(state: UiState, viewModel: StationViewModel) {
                         delete = null
                         viewModel.savePortTriggers(triggers.orEmpty().filter { it !== rule })
                     },
-                ) { Text("Elimina") }
+                ) { Text(tr("Elimina", "Delete")) }
             },
             dismissButton = {
-                TextButton(onClick = { delete = null }) { Text("Annulla") }
+                TextButton(onClick = { delete = null }) { Text(tr("Annulla", "Cancel")) }
             },
         )
     }
@@ -373,23 +430,31 @@ private fun PortTriggerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nuova regola di triggering") },
+        title = { Text(tr("Nuova regola di triggering", "New triggering rule")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ChoiceField(
-                    "Protocollo in uscita",
+                    tr("Protocollo in uscita", "Outbound protocol"),
                     triggerProtocol,
                     listOf("tcp" to "TCP", "udp" to "UDP", "tcpudp" to "TCP + UDP"),
                     { triggerProtocol = it },
                 )
-                AdvField("Porta/e in uscita (es. 6881 o 6881-6889)", triggerPort, { triggerPort = it })
+                AdvField(
+                    tr("Porta/e in uscita (es. 6881 o 6881-6889)", "Outbound port(s) (e.g. 6881 or 6881-6889)"),
+                    triggerPort,
+                    { triggerPort = it },
+                )
                 ChoiceField(
-                    "Protocollo in ingresso",
+                    tr("Protocollo in ingresso", "Inbound protocol"),
                     openProtocol,
                     listOf("tcp" to "TCP", "udp" to "UDP", "tcpudp" to "TCP + UDP"),
                     { openProtocol = it },
                 )
-                AdvField("Porta/e in ingresso (es. 6881 o 6881-6889)", openPort, { openPort = it })
+                AdvField(
+                    tr("Porta/e in ingresso (es. 6881 o 6881-6889)", "Inbound port(s) (e.g. 6881 or 6881-6889)"),
+                    openPort,
+                    { openPort = it },
+                )
             }
         },
         confirmButton = {
@@ -405,10 +470,10 @@ private fun PortTriggerDialog(
                     )
                 },
                 enabled = triggerPort.isNotBlank() && openPort.isNotBlank(),
-            ) { Text("Salva") }
+            ) { Text(tr("Salva", "Save")) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annulla") }
+            TextButton(onClick = onDismiss) { Text(tr("Annulla", "Cancel")) }
         },
     )
 }
@@ -421,19 +486,23 @@ fun EventLogCard(state: UiState, viewModel: StationViewModel) {
     var confirmDelete by remember { mutableStateOf(false) }
     val entries = state.eventLog
 
-    SectionCard(
-        "Log eventi",
-        if (entries == null) "Lettura in corso" else "${entries.size} voci",
+    ExpandableSectionCard(
+        tr("Log eventi", "Event log"),
+        if (entries == null) {
+            tr("Lettura in corso", "Loading")
+        } else {
+            tr("${entries.size} voci", "${entries.size} entries")
+        },
     ) {
         if (entries == null) {
             Text(
-                "Lettura in corso.",
+                tr("Lettura in corso.", "Loading."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else if (entries.isEmpty()) {
             Text(
-                "Nessun evento registrato.",
+                tr("Nessun evento registrato.", "No events recorded."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -446,22 +515,30 @@ fun EventLogCard(state: UiState, viewModel: StationViewModel) {
             OutlinedButton(
                 onClick = { open = true },
                 enabled = entries != null && entries.isNotEmpty(),
-            ) { Text("Apri log") }
+            ) { Text(tr("Apri log", "Open log")) }
             OutlinedButton(
                 onClick = { viewModel.loadEventLog() },
                 enabled = !state.eventLogLoading,
-            ) { Text(if (state.eventLogLoading) "Aggiornamento..." else "Aggiorna") }
+            ) {
+                Text(
+                    if (state.eventLogLoading) {
+                        tr("Aggiornamento...", "Refreshing...")
+                    } else {
+                        tr("Aggiorna", "Refresh")
+                    },
+                )
+            }
             TextButton(
                 onClick = { confirmDelete = true },
                 enabled = entries != null && entries.isNotEmpty() && !state.eventLogLoading,
-            ) { Text("Elimina") }
+            ) { Text(tr("Elimina", "Delete")) }
         }
     }
 
     if (open) {
         AlertDialog(
             onDismissRequest = { open = false },
-            title = { Text("Log eventi") },
+            title = { Text(tr("Log eventi", "Event log")) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 440.dp)) {
                     items(entries.orEmpty()) { entry ->
@@ -471,7 +548,7 @@ fun EventLogCard(state: UiState, viewModel: StationViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { open = false }) { Text("Chiudi") }
+                TextButton(onClick = { open = false }) { Text(tr("Chiudi", "Close")) }
             },
         )
     }
@@ -479,18 +556,18 @@ fun EventLogCard(state: UiState, viewModel: StationViewModel) {
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Cancellare tutto il log?") },
-            text = { Text("L'operazione non si può annullare.") },
+            title = { Text(tr("Cancellare tutto il log?", "Delete the entire log?")) },
+            text = { Text(tr("L'operazione non si può annullare.", "This cannot be undone.")) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmDelete = false
                         viewModel.deleteEventLog()
                     },
-                ) { Text("Cancella") }
+                ) { Text(tr("Cancella", "Delete")) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("Annulla") }
+                TextButton(onClick = { confirmDelete = false }) { Text(tr("Annulla", "Cancel")) }
             },
         )
     }

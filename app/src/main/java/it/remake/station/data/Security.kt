@@ -47,19 +47,23 @@ data class WifiScheduleRule(
     val timeframe: String = "700007",
 ) {
     val dayLabel: String
-        get() = days.mapNotNull { DAY_LABELS[it] }.joinToString(" ")
+        get() = days.mapNotNull { dayName(it) }.joinToString(" ")
 
     companion object {
         val DAY_CODES = listOf("402012", "402013", "402014", "402015", "402016", "402017", "402018")
         val DAY_LABELS = mapOf(
-            "402012" to "Lun",
-            "402013" to "Mar",
-            "402014" to "Mer",
-            "402015" to "Gio",
-            "402016" to "Ven",
-            "402017" to "Sab",
-            "402018" to "Dom",
+            "402012" to ("Lun" to "Mon"),
+            "402013" to ("Mar" to "Tue"),
+            "402014" to ("Mer" to "Wed"),
+            "402015" to ("Gio" to "Thu"),
+            "402016" to ("Ven" to "Fri"),
+            "402017" to ("Sab" to "Sat"),
+            "402018" to ("Dom" to "Sun"),
         )
+
+        fun dayName(code: String): String? = DAY_LABELS[code]?.let { (it, en) ->
+            AppLocale.t(it, en)
+        }
     }
 }
 

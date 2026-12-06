@@ -30,7 +30,7 @@ object Sjcl {
         val key = pbkdf2(dkHex.toByteArray(Charsets.UTF_8), salt, iter, ks / 8)
 
         val tagLen = ts / 8
-        require(ctTag.size > tagLen) { "payload troppo corto" }
+        require(ctTag.size > tagLen) { AppLocale.t("payload troppo corto", "payload too short") }
         val ct = ctTag.copyOfRange(0, ctTag.size - tagLen)
         val tag = ctTag.copyOfRange(ctTag.size - tagLen, ctTag.size)
         return String(ccmDecrypt(key, iv, ct, tag, tagLen), Charsets.UTF_8)
@@ -190,7 +190,7 @@ object Sjcl {
 
         val computed = ByteArray(tagLen)
         for (i in 0 until tagLen) computed[i] = (x[i].toInt() xor s0[i].toInt()).toByte()
-        require(computed.contentEquals(tag)) { "tag CCM non valido" }
+        require(computed.contentEquals(tag)) { AppLocale.t("tag CCM non valido", "invalid CCM tag") }
         return plain
     }
 
@@ -208,7 +208,7 @@ object Sjcl {
 
     private fun hexToBytes(hex: String): ByteArray {
         val clean = hex.trim()
-        require(clean.length % 2 == 0) { "hex non valido" }
+        require(clean.length % 2 == 0) { AppLocale.t("hex non valido", "invalid hex") }
         return ByteArray(clean.length / 2) { i ->
             clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
         }

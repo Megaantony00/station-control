@@ -33,9 +33,11 @@ import androidx.compose.ui.unit.dp
 import it.remake.station.data.LanPort
 import it.remake.station.data.NetworkStatus
 import it.remake.station.data.RadioStatus
+import it.remake.station.ui.ExpandableSectionCard
 import it.remake.station.ui.SectionCard
 import it.remake.station.ui.StationViewModel
 import it.remake.station.ui.UiState
+import it.remake.station.ui.tr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,27 +69,33 @@ fun NetworkScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
             }
 
             if (net == null) {
-                SectionCard("Rete", "Lettura dello stato in corso.") {
+                SectionCard(tr("Rete", "Network"), tr("Lettura dello stato in corso.", "Loading status.")) {
                     Text(
-                        state.message ?: "Se resta cosi', la Station non ha risposto.",
+                        state.message ?: tr(
+                            "Se resta cosi', la Station non ha risposto.",
+                            "If this persists, the Station did not respond.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Button(onClick = viewModel::loadNetwork, modifier = Modifier.fillMaxWidth()) {
-                        Text("Ricarica")
+                        Text(tr("Ricarica", "Reload"))
                     }
                 }
                 return@Column
             }
 
-            SectionCard("Internet", if (net.wanIp != null) "Connesso" else "Senza IP") {
-                KeyValue("IP pubblico", net.wanIp)
+            SectionCard(
+                tr("Internet", "Internet"),
+                if (net.wanIp != null) tr("Connesso", "Connected") else tr("Senza IP", "No IP"),
+            ) {
+                KeyValue(tr("IP pubblico", "Public IP"), net.wanIp)
                 KeyValue("Gateway", net.gateway)
                 KeyValue("DNS 1", net.dns1)
                 KeyValue("DNS 2", net.dns2)
             }
 
-            SectionCard("Rete locale") {
-                KeyValue("Rete", net.lanNetwork)
+            SectionCard(tr("Rete locale", "Local network")) {
+                KeyValue(tr("Rete", "Network"), net.lanNetwork)
                 KeyValue("MAC", net.lanMac)
                 Row(
                     Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -97,35 +105,44 @@ fun NetworkScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
                 }
             }
 
-            DhcpCard(state, viewModel)
-            LedCard(state, viewModel)
-
             SectionCard("Wi-Fi") {
                 RadioRow("2.4 GHz", net.wifi24)
                 RadioRow("5 GHz", net.wifi5)
-                RadioRow("Ospiti", net.guest)
+                RadioRow(tr("Ospiti", "Guest"), net.guest)
             }
 
-            SectionCard("Sistema") {
+            SectionCard(tr("Sistema", "System")) {
                 KeyValue("Firmware", net.firmware)
                 KeyValue("Bootloader", net.bootloader)
                 KeyValue("Uptime", net.uptime)
                 KeyValue("CPU", net.cpu)
-                KeyValue("Memoria", net.memory)
-                KeyValue("Data e ora", net.systemTime)
-                KeyValue("Seriale", net.serial)
+                KeyValue(tr("Memoria", "Memory"), net.memory)
+                KeyValue(tr("Data e ora", "Date and time"), net.systemTime)
+                KeyValue(tr("Seriale", "Serial"), net.serial)
             }
 
-            SectionCard("Sicurezza", "Firewall e UPnP") {
+            // DHCP e LED sono impostazioni di sistema: stanno sotto la card Sistema.
+            DhcpCard(state, viewModel)
+            LedCard(state, viewModel)
+
+            ExpandableSectionCard(
+                tr("Sicurezza", "Security"),
+                tr("Firewall e UPnP", "Firewall and UPnP"),
+            ) {
                 val security = state.security
                 if (security == null) {
-                    Text("Lettura in corso.", style = MaterialTheme.typography.bodySmall)
+                    Text(tr("Lettura in corso.", "Loading."), style = MaterialTheme.typography.bodySmall)
                 } else {
                     ToggleRow("Firewall", security.firewallEnabled) { viewModel.setFirewall(it) }
-                    ToggleRow("Consenti ping", security.allowPing) { viewModel.setAllowPing(it) }
+                    ToggleRow(tr("Consenti ping", "Allow ping"), security.allowPing) {
+                        viewModel.setAllowPing(it)
+                    }
                     ToggleRow("UPnP", security.upnpEnabled) { viewModel.setUpnp(it) }
                     Text(
-                        "UPnP apre le porte da solo alle app che lo chiedono: tienilo spento se non serve.",
+                        tr(
+                            "UPnP apre le porte da solo alle app che lo chiedono: tienilo spento se non serve.",
+                            "UPnP opens ports for apps that request them: keep it off when not needed.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -140,14 +157,17 @@ fun NetworkScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
             AccessControlCard(state, viewModel)
             PortTriggerCard(state, viewModel)
 
-            SectionCard("Port forwarding", "Associazione porte") {
+            ExpandableSectionCard(
+                "Port forwarding",
+                tr("Associazione porte", "Port mapping"),
+            ) {
                 val rules = state.portForward
                 if (rules == null) {
-                    Text("Lettura in corso.", style = MaterialTheme.typography.bodySmall)
+                    Text(tr("Lettura in corso.", "Loading."), style = MaterialTheme.typography.bodySmall)
                 } else {
                     if (rules.isEmpty()) {
                         Text(
-                            "Nessuna regola.",
+                            tr("Nessuna regola.", "No rules."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -163,7 +183,7 @@ fun NetworkScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    if (rule.enabled) "attiva" else "disattivata",
+                                    if (rule.enabled) tr("attiva", "enabled") else tr("disattivata", "disabled"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -171,16 +191,19 @@ fun NetworkScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
                             TextButton(
                                 onClick = { viewModel.removePortRule(index) },
                                 enabled = !state.portLoading,
-                            ) { Text("Elimina") }
+                            ) { Text(tr("Elimina", "Delete")) }
                         }
                     }
                     OutlinedButton(
                         onClick = { addPort = true },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !state.portLoading,
-                    ) { Text("Aggiungi regola") }
+                    ) { Text(tr("Aggiungi regola", "Add rule")) }
                     Text(
-                        "Apri solo le porte che servono: sono raggiungibili da internet.",
+                        tr(
+                            "Apri solo le porte che servono: sono raggiungibili da internet.",
+                            "Open only the ports you need: they are reachable from the internet.",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -189,13 +212,16 @@ fun NetworkScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
 
             EventLogCard(state, viewModel)
 
-            SectionCard("Manutenzione") {
+            ExpandableSectionCard(tr("Manutenzione", "Maintenance")) {
                 OutlinedButton(
                     onClick = { askRestart = true },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Riavvia la Station") }
+                ) { Text(tr("Riavvia la Station", "Restart the Station")) }
                 Text(
-                    "Il riavvio chiude la connessione per circa un minuto. WPS ora è nella scheda Wi-Fi.",
+                    tr(
+                        "Il riavvio chiude la connessione per circa un minuto. WPS ora è nella scheda Wi-Fi.",
+                        "Restarting closes the connection for about a minute. WPS is now in the Wi-Fi tab.",
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -216,18 +242,25 @@ fun NetworkScreen(state: UiState, viewModel: StationViewModel, modifier: Modifie
     if (askRestart) {
         AlertDialog(
             onDismissRequest = { askRestart = false },
-            title = { Text("Riavviare la Station?") },
-            text = { Text("La connessione cade per circa un minuto. I dispositivi si riconnettono da soli.") },
+            title = { Text(tr("Riavviare la Station?", "Restart the Station?")) },
+            text = {
+                Text(
+                    tr(
+                        "La connessione cade per circa un minuto. I dispositivi si riconnettono da soli.",
+                        "The connection drops for about a minute. Devices reconnect by themselves.",
+                    ),
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         askRestart = false
                         viewModel.restartStation()
                     },
-                ) { Text("Riavvia") }
+                ) { Text(tr("Riavvia", "Restart")) }
             },
             dismissButton = {
-                TextButton(onClick = { askRestart = false }) { Text("Annulla") }
+                TextButton(onClick = { askRestart = false }) { Text(tr("Annulla", "Cancel")) }
             },
         )
     }
@@ -263,8 +296,10 @@ private fun RadioRow(label: String, radio: RadioStatus) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Text(
             buildString {
-                append(if (radio.active) "attivo" else "spento")
-                radio.channel?.let { append(" · canale ").append(it) }
+                append(if (radio.active) tr("attivo", "on") else tr("spento", "off"))
+                radio.channel?.let {
+                    append(tr(" · canale ", " · channel ")).append(it)
+                }
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -289,9 +324,9 @@ private fun PortBox(port: LanPort, modifier: Modifier = Modifier) {
             Text("LAN ${port.index}", style = MaterialTheme.typography.labelSmall)
             Text(
                 when {
-                    !port.connected -> "libera"
+                    !port.connected -> tr("libera", "free")
                     port.speedMbps != null -> "${port.speedMbps} Mbps"
-                    else -> "collegata"
+                    else -> tr("collegata", "connected")
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
